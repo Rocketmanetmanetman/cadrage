@@ -1,0 +1,16 @@
+{
+  "name": "Cadrage — saisie",
+  "short_name": "Cadrage",
+  "description": "Saisie rapide de dépenses et de notes, 100 % hors-ligne, synchronisée avec l'application PC Cadrage.",
+  "lang": "fr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F7F3EC",
+  "theme_color": "#F7F3EC",
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "./icon-maskable.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,45 @@
+# ---------------------------------------------------------------
+# Dépôt PUBLIC — il ne doit contenir QUE l'application mobile.
+# Tout ce qui est listé ici ne doit JAMAIS être publié.
+# ---------------------------------------------------------------
+
+# Données personnelles : saisies et notes réelles du téléphone
+lot *.json
+cibles.json
+notes du téléphone *.txt
+notes*.txt
+
+# Fichier budgétaire, bases de données, sauvegardes
+*.cadrage
+*.cadrage.*
+*.sqlite
+*.sqlite3
+*.db
+*.bak
+
+# Identifiants et secrets
+client_secret*.json
+credentials*.json
+service-account*.json
+token*.json
+rclone.conf
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Documentation de projet et code PC — ils restent locaux
+CLAUDE.md
+docs/
+src/
+src-tauri/
+
+# Bruit système, éditeurs, outils
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.claude/
+node_modules/

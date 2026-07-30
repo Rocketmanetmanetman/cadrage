@@ -1,0 +1,202 @@
+/* Cadrage mobile (Phase 9b) — styles. Langage visuel de la maquette
+   « Saisie mobile », couleurs reprises des jetons de l'app PC. Police
+   SYSTÈME (Roboto sur Android) : l'app est 100 % hors-ligne, aucune
+   police distante n'est chargée — choix assumé (voir rapport). */
+:root {
+  --ink: #2C2825; --canvas: #F7F3EC; --surface: #FFFDF9;
+  --t2: #6E685E; --t3: #8A8378; --muted: #A79F92; --placeholder: #B7AF9F;
+  --b1: #EAE3D7; --b2: #E5DED2; --b3: #E7E0D4; --b4: #E4DDD0;
+  --green: #1F9D67; --green-ink: #157049; --orange-ink: #935312; --red-ink: #A02E24;
+  --font: system-ui, -apple-system, 'Roboto', 'Segoe UI', sans-serif;
+  /* 6 clés de couleur d'enveloppe (identiques au PC) + alias projets. */
+  --sarcelle: #4FA3A6; --sarcelle-bg: #E7F1F1; --sarcelle-ink: #2E7376;
+  --bleu: #5E8BD0; --bleu-bg: #E8EEF9; --bleu-ink: #3D66A8;
+  --prune: #A277B5; --prune-bg: #F1E9F5; --prune-ink: #7A5090;
+  --vert: #2E7376; --vert-bg: #EAF2F2; --vert-ink: #2E7376;
+  --ambre: #CF9A6C; --ambre-bg: #F5EBDF; --ambre-ink: #8A5E33;
+  --olive: #8FA36B; --olive-bg: #EDF1E3; --olive-ink: #5E6E3E;
+  --avance: #B08968; --avance-bg: #F0E7DC; --avance-ink: #7A5A3E;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: var(--font); background: var(--canvas); color: var(--ink);
+  font-variant-numeric: tabular-nums; overscroll-behavior: none;
+  -webkit-user-select: none; user-select: none;
+}
+#app { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; max-width: 520px; margin: 0 auto; padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); }
+.num { font-variant-numeric: tabular-nums; }
+button { font-family: inherit; cursor: pointer; border: none; background: none; }
+input, textarea { font-family: inherit; -webkit-user-select: text; user-select: text; }
+
+/* En-tête : titre + bascule Dépense/Note + indicateur */
+.head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.head h1 { margin: 0; font: 600 19px/1.1 var(--font); flex: 1; }
+.tabs { display: flex; gap: 4px; background: #EFE9DF; border-radius: 999px; padding: 4px; }
+.tabs button { padding: 8px 14px; border-radius: 999px; font: 600 12.5px/1 var(--font); color: var(--t3); }
+.tabs button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(44,40,37,.14); }
+
+.etat { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 12px; font: 500 12px/1.3 var(--font); color: var(--t2); }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px; background: #F1ECE3; border: 1px solid var(--b2); font: 600 11.5px/1 var(--font); color: var(--t2); }
+.pill.ok { background: var(--sarcelle-bg); border-color: #CFE3E3; color: var(--sarcelle-ink); }
+.pill.att { background: #FCF2E4; border-color: #F1D6AE; color: var(--orange-ink); }
+.pill.date { background: none; border: none; color: var(--muted); padding: 0; }
+
+/* Segmented Dépense / Avance */
+.type-seg { display: flex; gap: 8px; margin-bottom: 4px; }
+.type-seg button { flex: 1; padding: 13px; border-radius: 14px; font: 600 14px/1 var(--font); color: var(--t2); background: var(--surface); box-shadow: inset 0 0 0 1px var(--b3); }
+.type-seg button.on { background: var(--ink); color: var(--canvas); box-shadow: none; }
+.type-seg button.on[data-t="avance"] { background: var(--avance); }
+
+/* Montant géant */
+.montant-cap { font: 600 10px/1 var(--font); letter-spacing: .16em; text-transform: uppercase; color: var(--placeholder); margin: 16px 0 6px; }
+.montant { display: flex; align-items: baseline; gap: 6px; }
+.montant .val { font: 600 60px/1 var(--font); letter-spacing: -.03em; color: var(--ink); }
+.montant .val.vide { color: #C7BEAE; }
+.montant .eur { font: 600 30px/1 var(--font); color: #C7BEAE; }
+.caret { display: inline-block; width: 3px; height: 44px; background: var(--ink); border-radius: 2px; animation: blink 1.05s step-end infinite; align-self: center; }
+@keyframes blink { 50% { opacity: 0; } }
+.aide { font: 600 12.5px/1.3 var(--font); margin: 10px 0 2px; min-height: 16px; }
+.aide.a0 { color: var(--placeholder); } .aide.a1 { color: var(--orange-ink); } .aide.a2 { color: var(--green-ink); }
+
+/* Rangée de cibles */
+.cible-cap { font: 600 10px/1 var(--font); letter-spacing: .12em; text-transform: uppercase; color: var(--placeholder); margin: 14px 0 8px; }
+.chips { display: flex; gap: 9px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; width: 82px; padding: 11px 6px 10px; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--b2); display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.chip.proj { box-shadow: inset 0 0 0 1px #D3C9B9; border: 1px dashed transparent; }
+.chip.on { box-shadow: inset 0 0 0 1.5px var(--cmain, var(--ink)); background: var(--cbg, var(--surface)); }
+.chip .ic { width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: var(--cbg, #F1ECE3); color: var(--cmain, var(--t2)); }
+.chip.on .ic { background: var(--surface); }
+.chip .ic svg { width: 20px; height: 20px; }
+.chip .nom { font: 600 12px/1.1 var(--font); color: var(--ink); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip .sous { font: 500 8.5px/1 var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.sep { flex: none; width: 1px; align-self: stretch; background: #E3DBCD; margin: 6px 2px; }
+
+/* Date + libellé */
+.champ { margin-top: 14px; }
+.date-row { display: flex; align-items: center; gap: 10px; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--b2); border-radius: 13px; padding: 12px 15px; }
+.date-row .lbl { flex: 1; font: 600 13.5px/1 var(--font); color: var(--ink); }
+.date-row .chg { font: 600 12px/1 var(--font); color: var(--bleu-ink); }
+.txt { width: 100%; background: var(--surface); border: 1.5px solid var(--b2); border-radius: 13px; padding: 13px 15px; font: 500 14px/1.3 var(--font); color: var(--ink); outline: none; }
+.txt:focus { border-color: var(--bleu); box-shadow: 0 0 0 3px rgba(94,139,208,.14); }
+textarea.txt { min-height: 120px; resize: none; }
+
+.spacer { flex: 1; min-height: 10px; }
+
+/* Pavé numérique */
+.pave { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-top: 14px; }
+.pave button { padding: 15px 0; border-radius: 14px; font: 600 25px/1 var(--font); color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--b3); }
+.pave button.soft { background: none; box-shadow: none; color: #8A8378; }
+.pave button:active { background: #F1ECE3; }
+
+/* Taille des icônes — défaut de la Phase 9b, corrigé le 17-07-26.
+   ⚠️ `svg()` (app.js) ne pose ni width ni height, seulement un viewBox : un
+   SVG sans dimensions dans un conteneur flex n'a AUCUNE taille propre. Il
+   s'étire pour remplir son parent (mesuré : 252 × 252 px dans « Envoyer »,
+   52 × 52 dans la pastille d'état) ou s'écrase à 0 × 0 si le parent n'a pas
+   de hauteur (l'icône calendrier était simplement INVISIBLE).
+   Les chips, la vide-box et la confirmation avaient chacune leur règle ;
+   tout le reste était laissé au hasard. Cette règle de repli couvre TOUTE
+   icône du mobile, y compris celles à venir. `flex: none` interdit tout
+   réétirement. Trouvé en REGARDANT le rendu : aucun test ne voit une icône
+   difforme.
+   ⚠️ `:where()` est OBLIGATOIRE ici : il ramène la spécificité du sélecteur
+   à ZÉRO. Écrit `#app svg`, l'id écraserait TOUTES les tailles déjà posées
+   (chips 20px, vide-box 26px, confirmation 44px) — mesuré : la pastille
+   tombait à 18px au lieu des 14 voulus. Avec `:where`, c'est un vrai repli :
+   la moindre règle prime dessus. */
+:where(#app) svg { width: 18px; height: 18px; flex: none; }
+.pill svg { width: 14px; height: 14px; flex: none; }
+.date-row .ic-cal svg { width: 17px; height: 17px; flex: none; }
+
+/* Bouton principal */
+.go { width: 100%; margin-top: 12px; padding: 17px; border-radius: 16px; font: 600 16px/1 var(--font); background: var(--b4); color: #B0A897; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.go.arme { background: var(--ink); color: var(--canvas); }
+.go.arme[data-t="avance"] { background: var(--avance); }
+
+/* Boutons secondaires */
+.btn2 { width: 100%; padding: 14px; border-radius: 14px; font: 600 14px/1 var(--font); color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--b3); display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 10px; }
+.btn2.envoi { background: var(--bleu-bg); box-shadow: inset 0 0 0 1px #CBDAEF; color: var(--bleu-ink); }
+.lien { background: none; color: var(--t2); font: 500 12.5px/1.3 var(--font); text-decoration: underline; padding: 8px; }
+
+/* Bloc « Envoi vers le PC » (17-07-26) — « Enregistrer » et « Envoyer »
+   étaient COLLÉS l'un sous l'autre : Julien a envoyé au lieu d'enregistrer.
+   Deux gestes de nature opposée (l'un remplit la file, l'autre la vide) :
+   ils vivent désormais dans deux zones distinctes, séparées par un trait,
+   un vrai espace et un fond différent. L'envoi demande en plus une
+   confirmation (app.js). */
+.envoi-bloc {
+  margin-top: 22px; padding: 14px; border-radius: 16px;
+  background: var(--surface); box-shadow: inset 0 0 0 1px var(--b3);
+}
+.envoi-bloc::before {
+  content: ''; display: block; height: 1px; background: var(--b3);
+  margin: -14px -14px 13px; /* le trait file jusqu'aux bords du bloc */
+}
+.envoi-bloc .titre {
+  font: 700 10px/1 var(--font); letter-spacing: .14em; text-transform: uppercase;
+  color: var(--t3); margin-bottom: 10px;
+}
+.envoi-bloc .etat { font: 500 12.5px/1.35 var(--font); color: var(--t2); margin-bottom: 10px; }
+.envoi-bloc .etat b { color: var(--ink); }
+.envoi-bloc .btn2 { margin-top: 0; }
+.envoi-bloc .lien { display: block; width: 100%; margin-top: 4px; }
+
+/* Bloc « charge d'abord la liste » */
+.vide-box { text-align: center; padding: 30px 18px; border: 1.5px dashed #D2C9B8; border-radius: 16px; background: #FBF9F4; margin-top: 8px; }
+.vide-box .ic { width: 54px; height: 54px; border-radius: 14px; background: var(--b1); color: var(--muted); display: inline-flex; align-items: center; justify-content: center; margin-bottom: 10px; }
+.vide-box .ic svg { width: 26px; height: 26px; }
+.vide-box h2 { margin: 0 0 6px; font: 600 16px/1.25 var(--font); color: var(--t2); }
+.vide-box p { margin: 0 0 14px; font: 500 12.5px/1.5 var(--font); color: var(--muted); }
+
+/* Confirmation plein écran */
+.confirm { position: fixed; inset: 0; background: rgba(241,249,244,.97); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; z-index: 30; animation: pop .18s ease; }
+.confirm .rond { width: 84px; height: 84px; border-radius: 50%; background: var(--green); color: #fff; display: flex; align-items: center; justify-content: center; }
+.confirm .rond svg { width: 44px; height: 44px; }
+.confirm .titre { font: 600 23px/1 var(--font); color: var(--green-ink); }
+.confirm .det { font: 600 22px/1 var(--font); color: var(--ink); }
+.confirm .chip-c { display: inline-flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: 999px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--b2); font: 600 13px/1 var(--font); }
+.confirm .empilee { display: inline-flex; align-items: center; gap: 6px; font: 500 12px/1 var(--font); color: var(--t3); }
+@keyframes pop { from { opacity: 0; } to { opacity: 1; } }
+
+/* Modale maison (jamais de dialogue système) */
+.overlay { position: fixed; inset: 0; background: rgba(44,40,37,.42); display: flex; align-items: flex-end; justify-content: center; z-index: 40; padding: 0; }
+.modal { width: 100%; max-width: 520px; background: var(--surface); border-radius: 22px 22px 0 0; padding: 22px 20px calc(22px + env(safe-area-inset-bottom)); box-shadow: 0 -8px 40px rgba(44,40,37,.2); animation: up .2s ease; }
+@keyframes up { from { transform: translateY(30px); opacity: .6; } }
+.modal h3 { margin: 0 0 8px; font: 600 18px/1.25 var(--font); }
+.modal p { margin: 0 0 16px; font: 500 13.5px/1.5 var(--font); color: var(--t2); }
+.modal .foot { display: flex; gap: 10px; }
+.modal .foot button { flex: 1; padding: 14px; border-radius: 13px; font: 600 14px/1 var(--font); }
+.modal .foot .prim { background: var(--ink); color: var(--canvas); }
+.modal .foot .sec { background: var(--surface); box-shadow: inset 0 0 0 1px var(--b3); color: var(--ink); }
+
+/* Récap avant validation (17-07-26) — ce qui va être enregistré, en clair.
+   Rien n'est écrit tant que « Confirmer » n'est pas touché. */
+.recap { background: #FBF9F4; border: 1px solid var(--b2); border-radius: 14px; padding: 14px 16px; margin-bottom: 16px; }
+.recap-montant { font: 600 34px/1 var(--font); letter-spacing: -.02em; text-align: center; margin-bottom: 12px; }
+.recap-l { display: flex; align-items: baseline; gap: 12px; padding: 7px 0; border-top: 1px solid var(--b1); }
+.recap-l .k { font: 500 12px/1.3 var(--font); color: var(--t3); flex: none; width: 74px; }
+.recap-l .v { font: 600 13.5px/1.35 var(--font); color: var(--ink); flex: 1; text-align: right; word-break: break-word; }
+.recap-l .v i { font-weight: 500; color: var(--muted); font-style: normal; }
+/* Trois boutons : « Confirmer » domine, les deux autres restent atteignables. */
+.recap-foot .prim { flex: 1.5; }
+.recap-foot button { padding: 13px 8px; font-size: 13.5px; }
+
+/* Mini-calendrier maison */
+.cal { margin-top: 4px; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.cal-head .mois { font: 600 15px/1 var(--font); }
+.cal-head button { width: 40px; height: 40px; border-radius: 12px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--b3); font: 600 18px/1 var(--font); color: var(--ink); }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal-grid .dow { font: 600 10px/1 var(--font); text-transform: uppercase; color: var(--muted); text-align: center; padding: 4px 0; }
+.cal-grid button { aspect-ratio: 1; border-radius: 11px; font: 600 14px/1 var(--font); color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--b2); }
+.cal-grid button.vide { background: none; box-shadow: none; }
+.cal-grid button.auj { box-shadow: inset 0 0 0 1.5px var(--bleu); color: var(--bleu-ink); }
+.cal-grid button.sel { background: var(--ink); color: var(--canvas); box-shadow: none; }
+
+/* Liste de notes en attente */
+.note-liste { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.note-item { background: var(--surface); border: 1px solid var(--b2); border-radius: 12px; padding: 11px 13px; }
+.note-item .txt-n { font: 500 13px/1.5 var(--font); color: var(--ink); white-space: pre-wrap; }
+.note-item .meta { margin-top: 5px; font: 500 11px/1 var(--font); color: var(--muted); }

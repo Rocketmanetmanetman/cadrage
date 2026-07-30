@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cadrage mobile — tests</title>
+  <style>
+    body { font: 14px/1.5 system-ui, sans-serif; margin: 20px; background: #F7F3EC; color: #2C2825; }
+    h1 { font-size: 18px; } .ok { color: #157049; } .ko { color: #A02E24; font-weight: 700; }
+    #res { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 12.5px; }
+    #bilan { font-size: 16px; font-weight: 700; margin: 10px 0; padding: 10px 14px; border-radius: 10px; }
+    #bilan.vert { background: #E6F4EC; color: #157049; } #bilan.rouge { background: #FBE7E3; color: #A02E24; }
+  </style>
+</head>
+<body>
+  <h1>Cadrage mobile — tests de la logique (contrat 9a)</h1>
+  <div id="bilan">…</div>
+  <div id="res"></div>
+  <script src="./core.js"></script>
+  <script>
+    const out = [];
+    let pass = 0, fail = 0;
+    function ok(cond, nom) { if (cond) { pass++; out.push('  ✅ ' + nom); } else { fail++; out.push('  ❌ ' + nom); } }
+    function eq(a, b, nom) { ok(JSON.stringify(a) === JSON.stringify(b), nom + '  (attendu ' + JSON.stringify(b) + ', obtenu ' + JSON.stringify(a) + ')'); }
+
+    // --- parseCents (saisie fr → centimes entiers) ---
+    eq(Core.parseCents('12,50'), 1250, 'parseCents 12,50 = 1250');
+    eq(Core.parseCents('12.5'), 1250, 'parseCents 12.5 = 1250');
+    eq(Core.parseCents('0,99'), 99, 'parseCents 0,99 = 99');
+    eq(Core.parseCents('1 234,56'), 123456, 'parseCents 1 234,56 = 123456');
+    eq(Core.parseCents(''), 0, 'parseCents vide = 0');
+    eq(Core.parseCents('0'), 0, 'parseCents 0 = 0 (non enregistrable)');
+
+    // --- euros (affichage fr, U+2212) ---
+    ok(Core.euros(1250) === '12,50 €', 'euros 1250 = « 12,50 € » (espace insécable U+00A0)');
+    ok(Core.euros(-500).charCodeAt(0) === 0x2212, 'euros négatif utilise le signe moins U+2212');
+
+    // --- dates ---
+    ok(/^\d{4}-\d{2}-\d{2}$/.test(Core.dateISO()), 'dateISO au format AAAA-MM-JJ');
+    ok(Core.dateValide('2026-07-15'), 'dateValide 2026-07-15');
+    ok(!Core.dateValide('2026-13-01'), 'dateValide refuse mois 13');
+    ok(!Core.dateValide('2026-02-30'), 'dateValide refuse 30 février');
+    ok(Core.dateValide('2024-02-29'), 'dateValide accepte 29 février bissextile');
+    eq(Core.dateFr('2026-07-15'), '15/07/2026', 'dateFr 2026-07-15 = 15/07/2026');
+
+    // --- lotFilename (nom reconnu par le PC : « lot … .json ») ---
+    const d = new Date(2026, 6, 15, 9, 30, 5); // 15/07/2026 09:30:05
+    const nom = Core.lotFilename('a1b2c3d4-1111-2222-3333-444455556666', d);
+    ok(nom === 'lot 2026-07-15 09h30m05 a1b2c3.json', 'lotFilename exact = « ' + nom + ' »');
+    ok(nom.toLowerCase().startsWith('lot ') && nom.toLowerCase().endsWith('.json'), 'lotFilename passe est_nom_de_lot (commence « lot », finit « .json »)');
+
+    // --- buildLot (contrat cadrage-lot v2, §3-57e — le champ especes) ---
+    const saisies = [{ uuid: 'u1', type: 'depense', montant_cents: 1250, date: '2026-07-15', libelle: 'Boulangerie', cible: 'env:3', cible_nom: 'Courses', cree_le: '2026-07-15 09:30:00', seq: 1 }];
+    const notes = [{ uuid: 'n1', date: '2026-07-15', texte: 'Penser à X', cree_le: '2026-07-15 09:31:00', seq: 2 }];
+    const lot = Core.buildLot(saisies, notes, 'lot-uuid', '2026-07-15 09:32:00');
+    eq(lot.format, 'cadrage-lot', 'lot.format = cadrage-lot');
+    eq(lot.version, 2, 'lot.version = 2 (le PC 0.5.0+ lit v1 ET v2 ; un vieux PC refuse proprement)');
+    eq(lot.lot, 'lot-uuid', 'lot.lot porte l’UUID du lot');
+    eq(lot.genere_le, '2026-07-15 09:32:00', 'lot.genere_le porté');
+    // La saisie ne porte QUE les champs du contrat (pas de « seq » interne).
+    eq(Object.keys(lot.saisies[0]).sort(), ['cible', 'cible_nom', 'cree_le', 'date', 'especes', 'libelle', 'montant_cents', 'type', 'uuid'], 'saisie : exactement les 9 champs du contrat v2');
+    eq(lot.saisies[0].montant_cents, 1250, 'saisie : montant en centimes entiers');
+    eq(lot.saisies[0].cible, 'env:3', 'saisie : clé de cible technique conservée');
+    eq(lot.saisies[0].especes, false, 'saisie sans marqueur : especes = false (jamais absent, jamais null)');
+    eq(Object.keys(lot.notes[0]).sort(), ['cree_le', 'date', 'texte', 'uuid'], 'note : exactement les 4 champs du contrat');
+
+    // --- « Payé en espèces » (§3-57e) : porté tel quel dans le lot ---
+    const lotEsp = Core.buildLot([{ uuid: 'u2', type: 'avance', montant_cents: 8000, date: '2026-07-15', libelle: 'Médecin', cible: 'env:2', cible_nom: 'Dispo', especes: true, cree_le: '2026-07-15 10:00:00', seq: 3 }], [], 'lot-2', '2026-07-15 10:01:00');
+    eq(lotEsp.saisies[0].especes, true, 'avance payée en espèces : le marqueur voyage dans le lot');
+    eq(lotEsp.saisies[0].type, 'avance', 'le combo avance + espèces est permis par le contrat v2');
+
+    // --- round-trip JSON (ce que le PC parsera) ---
+    const relu = JSON.parse(Core.lotJson(lot));
+    eq(relu.format, 'cadrage-lot', 'round-trip : format conservé');
+    eq(relu.saisies[0].uuid, 'u1', 'round-trip : uuid conservé');
+
+    // --- append-only : deux lots successifs génèrent des noms distincts ---
+    const na = Core.lotFilename(Core.uuid());
+    const nb = Core.lotFilename(Core.uuid());
+    ok(na !== nb, 'deux lots → noms distincts (suffixe hex de l’UUID)');
+
+    // --- référentiel ---
+    const refOk = Core.parseReferentiel(JSON.stringify({ format: 'cadrage-cibles', version: 1, genere_le: '2026-07-15 20:00:00', cibles: [
+      { cle: 'env:1', nom: 'Courses', genre: 'enveloppe', icone: 'cart', couleur: 'sarcelle', pour_depense: true, pour_avance: true, pour_especes: true },
+      { cle: 'provisions', nom: 'Provisions', genre: 'pot', icone: 'jar', couleur: 'prune', pour_depense: true, pour_avance: true, pour_especes: true },
+      { cle: 'proj:5', nom: 'Vacances', genre: 'projet', icone: null, couleur: 'bleu', pour_depense: true, pour_avance: false, pour_especes: false },
+    ] }));
+    ok(refOk.ok && refOk.cibles.length === 3, 'référentiel valide chargé (3 cibles)');
+    ok(!Core.parseReferentiel('pas du json').ok, 'référentiel : JSON invalide refusé');
+    ok(!Core.parseReferentiel(JSON.stringify({ format: 'autre', version: 1, cibles: [] })).ok, 'référentiel : mauvais format refusé');
+    const vBad = Core.parseReferentiel(JSON.stringify({ format: 'cadrage-cibles', version: 2, cibles: [] }));
+    ok(!vBad.ok && vBad.versionInconnue, 'référentiel : version inconnue signalée (jamais bloquant)');
+
+    // --- ciblesPourType : le téléphone obéit aux drapeaux (§3-47a) ---
+    const pourDep = Core.ciblesPourType(refOk.cibles, 'depense');
+    const pourAv = Core.ciblesPourType(refOk.cibles, 'avance');
+    eq(pourDep.length, 3, 'Dépense : 3 cibles (enveloppe + pot + projet)');
+    eq(pourAv.length, 2, 'Avance : 2 cibles (le projet est exclu, pour_avance:false)');
+    ok(!pourAv.find((c) => c.genre === 'projet'), 'Avance : aucun projet proposé');
+
+    // --- especesPossible (§3-57e) : le téléphone obéit au drapeau ---
+    ok(Core.especesPossible(refOk.cibles[0]), 'espèces possibles sur une enveloppe (pour_especes:true)');
+    ok(Core.especesPossible(refOk.cibles[1]), 'espèces possibles sur le pot');
+    ok(!Core.especesPossible(refOk.cibles[2]), 'espèces impossibles sur un projet');
+    ok(!Core.especesPossible({ cle: 'env:9', nom: 'Vieux', genre: 'enveloppe', pour_depense: true, pour_avance: true }),
+      'référentiel ANCIEN (sans le drapeau) : case masquée partout — aucun risque');
+    ok(!Core.especesPossible(null), 'aucune cible sélectionnée : pas de case espèces');
+
+    // --- Bilan ---
+    const bilan = document.getElementById('bilan');
+    bilan.textContent = fail === 0 ? `✅ ${pass} tests OK, 0 échec` : `❌ ${fail} échec(s) sur ${pass + fail}`;
+    bilan.className = fail === 0 ? 'vert' : 'rouge';
+    document.getElementById('res').textContent = out.join('\n');
+    window.__RESULT__ = { pass, fail };
+  </script>
+</body>
+</html>
