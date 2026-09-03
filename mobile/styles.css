@@ -121,7 +121,7 @@ textarea.txt { min-height: 120px; resize: none; }
 .lien { background: none; color: var(--t2); font: 500 12.5px/1.3 var(--font); text-decoration: underline; padding: 8px; }
 
 /* Bloc « Envoi vers le PC » (17-07-26) — « Enregistrer » et « Envoyer »
-   étaient COLLÉS l'un sous l'autre : Julien a envoyé au lieu d'enregistrer.
+   étaient COLLÉS l'un sous l'autre : l'utilisateur a envoyé au lieu d'enregistrer.
    Deux gestes de nature opposée (l'un remplit la file, l'autre la vide) :
    ils vivent désormais dans deux zones distinctes, séparées par un trait,
    un vrai espace et un fond différent. L'envoi demande en plus une

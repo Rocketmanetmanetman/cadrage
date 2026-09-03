@@ -241,7 +241,7 @@
   }
 
   // --- Enregistrement d'une saisie ---
-  // Récap avant validation (17-07-26, demandé par Julien : « je veux un récap
+  // Récap avant validation (17-07-26, demandé par l'utilisateur : « je veux un récap
   // avant de valider, je veux pouvoir modifier ou annuler »).
   // ⚠️ RIEN n'est écrit tant que « Confirmer » n'est pas cliqué : « Modifier »
   // ferme le récap en laissant la saisie EXACTEMENT comme elle était (aucun
@@ -364,7 +364,7 @@
 
   // Bloc « Envoi vers le PC » (17-07-26) — une seule définition, partagée par
   // l'écran de saisie et l'écran de note : « Envoyer » ne doit JAMAIS
-  // redevenir un bouton collé sous « Enregistrer » (l'erreur de Julien).
+  // redevenir un bouton collé sous « Enregistrer » (l'erreur de l'utilisateur).
   // `avecLiens` : les liens secondaires n'ont de sens que sur la saisie.
   function blocEnvoi(avecLiens) {
     const n = S.enAttente;
@@ -551,7 +551,7 @@
     go.toggleAttribute('disabled', !arme);
   }
 
-  // Confirmation avant envoi (17-07-26, demandée par Julien : « je veux une
+  // Confirmation avant envoi (17-07-26, demandée par l'utilisateur : « je veux une
   // confirmation pour envoyer au cas où je me trompe de bouton »). Elle dit
   // ce qui part ET rassure sur l'erreur qu'il a faite : envoyer deux fois ne
   // crée aucun doublon (le PC dédoublonne par UUID — contrat 9a).
