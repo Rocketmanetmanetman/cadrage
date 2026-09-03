@@ -1,7 +1,7 @@
 {
-  "name": "Cadrage — saisie",
-  "short_name": "Cadrage",
-  "description": "Saisie rapide de dépenses et de notes, 100 % hors-ligne, synchronisée avec l'application PC Cadrage.",
+  "name": "Budget",
+  "short_name": "Budget",
+  "description": "Saisie rapide de dépenses et de notes, 100 % hors-ligne, synchronisée avec l'application PC Budget.",
   "lang": "fr",
   "start_url": "./index.html",
   "scope": "./",

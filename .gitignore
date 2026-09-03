@@ -8,6 +8,11 @@ lot *.json
 cibles.json
 notes du téléphone *.txt
 notes*.txt
+# ⚠️ Les mêmes, sous leurs noms d'après le renommage en « Budget » : le
+# préfixe a changé, les motifs ci-dessus ne les attrapent PAS.
+budget lot *.json
+budget cibles.json
+budget notes *.txt
 
 # Fichier budgétaire, bases de données, sauvegardes
 *.cadrage

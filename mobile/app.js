@@ -87,6 +87,10 @@
     </div>`;
   }
 
+  // ⚠️ LA CASE « PAYÉ EN ESPÈCES » A DISPARU de cet écran (chantier « Le
+  // compte global ») : il n'y a plus de moyen de paiement à choisir. Le
+  // champ especes reste dans le contrat v2, toujours à false — le retirer
+  // casserait un vieux PC qui l'attend.
   function ecranSaisie() {
     // Blocage F-3-A : aucune liste de cibles chargée → on ne peut pas
     // saisir (la cible est obligatoire et doit correspondre au PC). Le
@@ -130,14 +134,6 @@
       <div class="cible-cap">Cible</div>
       <div class="chips">${chipsHtml()}</div>
 
-      ${sel && Core.especesPossible(sel) ? `
-      <div class="champ">
-        <div class="date-row" data-act="toggle-especes" style="${S.especes ? 'border-color:#B8A26E;background:#F5EFE2' : ''}">
-          <span class="ic-cal">${svg('check')}</span>
-          <span class="lbl">Payé en espèces — la poche billets paie</span>
-          <span class="chg">${S.especes ? 'Oui' : 'Non'}</span>
-        </div>
-      </div>` : ''}
 
       <div class="champ">
         <div class="date-row" data-act="date-saisie">
@@ -267,7 +263,6 @@
         <div class="recap-montant" style="color:${c.main}">${esc(Core.euros(cents))}</div>
         ${ligne('Type', S.type === 'avance' ? 'Avance — à me faire rembourser' : 'Dépense')}
         ${ligne('Cible', esc(sel.nom))}
-        ${S.especes && Core.especesPossible(sel) ? ligne('Paiement', 'En espèces — la poche billets paie') : ''}
         ${ligne('Date', S.date === auj() ? 'Aujourd’hui · ' + Core.dateFr(S.date) : Core.dateFr(S.date))}
         ${ligne('Libellé', S.libelle.trim() ? esc(S.libelle.trim()) : '<i>aucun</i>')}
       </div>
@@ -308,7 +303,7 @@
       cible_nom: sel.nom,
       // « Payé en espèces » (§3-57e) : seulement si la cible l'autorise —
       // le téléphone obéit au drapeau du référentiel.
-      especes: S.especes === true && Core.especesPossible(sel),
+      especes: false, // le contrat le garde, le modèle ne l'utilise plus
       cree_le: Core.horodatage(),
       seq: await Store.prochaineSeq(),
     };
@@ -524,7 +519,7 @@
       S.cible = b.dataset.cible;
       // Cible qui n'autorise pas le liquide (§3-57e) : la case retombe.
       const c = cibleObj();
-      if (!Core.especesPossible(c)) S.especes = false;
+      S.especes = false;
       render();
     });
     r.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => tapDigit(b.dataset.d));
@@ -538,7 +533,6 @@
       switch (b.dataset.act) {
         // Le bouton n'écrit plus directement : il ouvre le récap (§3-61d).
         case 'enregistrer': recapAvantValidation(); break;
-        case 'toggle-especes': S.especes = !S.especes; render(); break;
         case 'ajouter-note': ajouterNote(); break;
         case 'envoyer': confirmerEnvoi(); break;
         case 'renvoyer': confirmerRenvoi(); break;

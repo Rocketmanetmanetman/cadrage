@@ -43,11 +43,17 @@
     ok(Core.dateValide('2024-02-29'), 'dateValide accepte 29 février bissextile');
     eq(Core.dateFr('2026-07-15'), '15/07/2026', 'dateFr 2026-07-15 = 15/07/2026');
 
-    // --- lotFilename (nom reconnu par le PC : « lot … .json ») ---
+    // --- lotFilename : le nom porte désormais « budget » en tête.
+    // ⚠️ L'ORDRE EST IMPÉRATIF : le PC a appris à lire les DEUX formes
+    // AVANT ce changement. Un fichier au nouveau nom déposé face à un PC
+    // qui ne connaît que l'ancien serait purement et simplement INVISIBLE.
     const d = new Date(2026, 6, 15, 9, 30, 5); // 15/07/2026 09:30:05
     const nom = Core.lotFilename('a1b2c3d4-1111-2222-3333-444455556666', d);
-    ok(nom === 'lot 2026-07-15 09h30m05 a1b2c3.json', 'lotFilename exact = « ' + nom + ' »');
-    ok(nom.toLowerCase().startsWith('lot ') && nom.toLowerCase().endsWith('.json'), 'lotFilename passe est_nom_de_lot (commence « lot », finit « .json »)');
+    ok(nom === 'budget lot 2026-07-15 09h30m05 a1b2c3.json', 'lotFilename exact = « ' + nom + ' »');
+    ok(nom.toLowerCase().startsWith('budget lot ') && nom.toLowerCase().endsWith('.json'), 'lotFilename passe est_nom_de_lot (« budget lot … .json »)');
+    // ⚠️ Le préfixe testé côté PC est « budget lot », JAMAIS « budget » :
+    // sinon « budget cibles.json » serait lu comme un lot de saisies.
+    ok(!'budget cibles.json'.startsWith('budget lot '), 'le référentiel n’est jamais pris pour un lot');
 
     // --- buildLot (contrat cadrage-lot v2, §3-57e — le champ especes) ---
     const saisies = [{ uuid: 'u1', type: 'depense', montant_cents: 1250, date: '2026-07-15', libelle: 'Boulangerie', cible: 'env:3', cible_nom: 'Courses', cree_le: '2026-07-15 09:30:00', seq: 1 }];

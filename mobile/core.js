@@ -2,7 +2,8 @@
 //
 // Ces fonctions produisent des fichiers de lots STRICTEMENT conformes au
 // contrat figé en 9a (CLAUDE.md §3-47 ; côté PC : src-tauri/src/sync.rs
-// est_nom_de_lot / db/mod.rs LotJson) : le PC ne lit que `lot *.json`,
+// est_nom_de_lot / db/mod.rs LotJson) : le PC lit `lot *.json` ET
+  // `budget lot *.json` — il a appris les deux formes AVANT ce changement,
 // exige format:"cadrage-lot" et version:1, montants en CENTIMES, dates
 // ISO AAAA-MM-JJ, clé de cible technique (env:<id> | provisions |
 // proj:<id>). Isolées ici pour être testables sans navigateur complet.
@@ -64,14 +65,14 @@ window.Core = (function () {
   }
 
   // --- Fichier de lot (contrat 9a) ---
-  // Nom : `lot AAAA-MM-JJ HHhMMmSS <6 hex>.json` (ordre alphabétique =
+  // Nom : `budget lot AAAA-MM-JJ HHhMMmSS <6 hex>.json` (ordre alphabétique =
   // chronologique ; le PC ne reconnaît QUE ce motif). Le suffixe hex vient
   // de l'UUID du lot → collision impossible même deux envois la même seconde.
   function lotFilename(lotUuid, d) {
     const x = d || new Date();
     const hex = String(lotUuid || '').replace(/[^0-9a-f]/gi, '').slice(0, 6).toLowerCase().padEnd(6, '0');
     const horo = `${x.getFullYear()}-${pad2(x.getMonth() + 1)}-${pad2(x.getDate())} ${pad2(x.getHours())}h${pad2(x.getMinutes())}m${pad2(x.getSeconds())}`;
-    return `lot ${horo} ${hex}.json`;
+    return `budget lot ${horo} ${hex}.json`;
   }
 
   // Construit l'OBJET lot conforme au contrat à partir de saisies + notes.

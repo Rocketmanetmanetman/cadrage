@@ -6,7 +6,7 @@
 // À chaque publication d'une nouvelle version, INCRÉMENTER CACHE_VERSION :
 // le téléphone récupère alors la nouvelle version à la prochaine ouverture
 // en ligne, et l'ancien cache est supprimé.
-const CACHE_VERSION = 'cadrage-mobile-v4'; // v4 : récap avant validation d'une saisie (17-07-26)
+const CACHE_VERSION = 'budget-mobile-v5'; // v5 : chantier « Le compte global » (03-09-26)
 const FICHIERS = [
   './',
   './index.html',
