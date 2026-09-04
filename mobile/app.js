@@ -40,6 +40,11 @@
     noteDate: auj(),
     enAttente: 0,
     toutEnvoye: true,
+    // Correction d'une saisie pas encore envoyée : UUID de la ligne que la
+    // prochaine validation viendra REMPLACER (elle ne sera jamais réécrite).
+    remplace: null,
+    // Contenu de l'écran « En attente d'envoi » (chargé à son ouverture).
+    attente: { saisies: [], notes: [] },
     cal: null,            // { annee, mois, pour: 'saisie'|'note' } si calendrier ouvert
     confirm: null,        // données de l'overlay de confirmation
   };
@@ -55,11 +60,22 @@
     return S.ref ? Core.ciblesPourType(S.ref.cibles, S.type) : [];
   }
 
+  // v22 — LA CIBLE PAR DÉFAUT EST COCHÉE D'OFFICE : à l'ouverture, après
+  // chaque enregistrement, et au changement de type. C'est le PC qui la
+  // désigne ; sans elle (liste ancienne, ou aucun choix côté PC), rien
+  // n'est coché — le comportement d'avant, à l'identique.
+  function poserCibleDefaut() {
+    if (S.cible || !S.ref) return;
+    const d = Core.cibleDefaut(S.ref.cibles, S.type);
+    if (d) S.cible = d.cle;
+  }
+
   // --- Rendu ---
   function render() {
     const scroll = document.querySelector('.chips');
     const sx = scroll ? scroll.scrollLeft : 0;
-    root().innerHTML = S.mode === 'note' ? ecranNote() : ecranSaisie();
+    root().innerHTML = S.mode === 'attente' ? ecranAttente()
+      : S.mode === 'note' ? ecranNote() : ecranSaisie();
     bind();
     const nc = document.querySelector('.chips');
     if (nc) nc.scrollLeft = sx;
@@ -78,13 +94,61 @@
   }
 
   function enTete() {
+    const titre = S.mode === 'note' ? 'Nouvelle note'
+      : S.remplace ? 'Corriger la saisie'
+      : 'Nouvelle dépense';
     return `<div class="head">
-      <h1>${S.mode === 'note' ? 'Nouvelle note' : 'Nouvelle dépense'}</h1>
+      <h1>${titre}</h1>
       <div class="tabs">
         <button data-mode="saisie" class="${S.mode !== 'note' ? 'on' : ''}">Dépense</button>
         <button data-mode="note" class="${S.mode === 'note' ? 'on' : ''}">Note</button>
       </div>
     </div>`;
+  }
+
+  // --- Écran « En attente d'envoi » : corriger avant que ça parte -------
+  //
+  // ⚠️ ON NE CORRIGE QUE CE QUI N'EST PAS ENCORE PARTI. Une fois envoyée,
+  // une saisie appartient au PC : c'est là qu'elle s'arbitre, à la revue.
+  function ecranAttente() {
+    const { saisies, notes } = S.attente;
+    const n = saisies.length + notes.length;
+    const ligneSaisie = (x) => {
+      const c = (S.ref && S.ref.cibles.find((k) => k.cle === x.cible)) || null;
+      const co = coul(c);
+      return `<div class="att-ligne">
+        <div class="att-haut">
+          <span class="att-pastille" style="background:${co.bg};color:${co.main}">${x.type === 'avance' ? 'avance' : 'dépense'}</span>
+          <span class="att-cible">${esc(x.cible_nom || (c && c.nom) || 'cible inconnue')}</span>
+          <span class="att-montant">${Core.euros(x.montant_cents)}</span>
+        </div>
+        <div class="att-bas">
+          <span>${Core.dateFr(x.date)}${x.libelle ? ` · ${esc(x.libelle)}` : ''}</span>
+        </div>
+        <div class="att-actions">
+          <button class="lien" data-corriger="${esc(x.uuid)}">Modifier</button>
+          <button class="lien danger" data-annuler="${esc(x.uuid)}">Annuler</button>
+        </div>
+      </div>`;
+    };
+    const ligneNote = (x) => `<div class="att-ligne">
+        <div class="att-haut"><span class="att-pastille">note</span><span class="att-cible">${esc(x.texte).slice(0, 60)}</span></div>
+        <div class="att-bas"><span>${Core.dateFr(x.date)}</span></div>
+        <div class="att-actions"><button class="lien danger" data-annuler-note="${esc(x.uuid)}">Annuler</button></div>
+      </div>`;
+    return `<div class="head">
+        <h1>En attente d’envoi</h1>
+        <div class="tabs"><button data-mode="saisie" class="on">Retour</button></div>
+      </div>
+      ${n === 0 ? `<div class="vide-box">
+        <div class="ic">${svg('check')}</div>
+        <h2>Tout est envoyé</h2>
+        <p>Rien n’attend sur ce téléphone. Une saisie déjà partie se corrige sur le PC, au moment de la revue.</p>
+      </div>` : `
+      <p class="att-intro">Tu peux corriger ou annuler ce qui n’est pas encore parti. Une correction crée une nouvelle version — rien n’est effacé.</p>
+      ${saisies.map(ligneSaisie).join('')}
+      ${notes.map(ligneNote).join('')}`}
+      <div class="spacer"></div>`;
   }
 
   // ⚠️ LA CASE « PAYÉ EN ESPÈCES » A DISPARU de cet écran (chantier « Le
@@ -307,11 +371,28 @@
       cree_le: Core.horodatage(),
       seq: await Store.prochaineSeq(),
     };
+    // ⚠️ CORRIGER = UNE LIGNE NEUVE, JAMAIS UNE RÉÉCRITURE. On revérifie
+    // ici que l'ancienne n'est pas partie entre-temps : si elle l'est, on
+    // ne la marque pas remplacée — le PC a les deux, il les arbitre à la
+    // revue, et on le dit au lieu de mentir.
+    let partieEntreTemps = false;
+    if (S.remplace) {
+      const envoyes = await Store.uuidsEnvoyes();
+      if (envoyes.has(S.remplace)) partieEntreTemps = true;
+      else await Store.marquerStatut(S.remplace, 'remplacee', saisie.uuid);
+    }
     await Store.ajouterSaisie(saisie);
     S.confirm = { type: S.type, cents, nom: sel.nom, coul: coul(sel) };
     // Remise à zéro : on garde le type, la date repart à aujourd'hui.
     S.montant = ''; S.cible = null; S.especes = false; S.libelle = ''; S.date = auj();
+    S.remplace = null;
+    poserCibleDefaut();
     await majEnAttente();
+    if (partieEntreTemps) {
+      S.confirm = null;
+      modale('Corrigée, mais l’ancienne est déjà partie',
+        'Ta correction est enregistrée. L’ancienne version avait été envoyée juste avant : ton PC te montrera les deux à la revue — garde celle qui est juste.', 'D’accord');
+    }
     render();
     envoiSilencieux();          // tentative d'envoi auto (voir plus bas)
     clearTimeout(enregistrer._t);
@@ -374,6 +455,7 @@
         ? `<b>${n}</b> ${n > 1 ? 'saisies en attente d’envoi' : 'saisie en attente d’envoi'}`
         : 'Tout est envoyé.'}</div>
       <button class="btn2 envoi" data-act="envoyer">${svg('send')} ${n > 0 ? `Envoyer (${n})` : 'Envoyer'}</button>
+      ${n > 0 ? `<button class="lien" data-act="voir-attente">Voir et corriger ce qui n’est pas parti</button>` : ''}
       ${avecLiens ? `<button class="lien" data-act="charger">Mettre à jour la liste des cibles</button>
       <button class="lien" data-act="renvoyer">Tout renvoyer (après une restauration du PC)</button>` : ''}
     </div>`;
@@ -432,6 +514,7 @@
     S.ref = { cibles: r.cibles, genere_le: r.genere_le };
     // Si la cible sélectionnée n'existe plus, on la désélectionne.
     if (S.cible && !r.cibles.find((c) => c.cle === S.cible)) S.cible = null;
+    poserCibleDefaut();
     render();
     modale('Liste chargée', `${r.cibles.length} cible(s) à jour du ${Core.dateFr((r.genere_le || '').slice(0, 10))}.`, 'Parfait');
   }
@@ -505,6 +588,57 @@
     root().appendChild(o);
   }
 
+  // --- Corriger / annuler ce qui n'est pas encore parti ----------------
+
+  async function ouvrirAttente() {
+    S.attente = await Store.enAttente();
+    S.mode = 'attente';
+    render();
+  }
+
+  // Modifier = recharger la saisie dans l'écran de saisie et retenir
+  // l'UUID à remplacer. Rien n'est écrit tant que tu ne valides pas.
+  async function corriger(uuid) {
+    const { saisies } = await Store.enAttente();
+    const x = saisies.find((y) => y.uuid === uuid);
+    if (!x) { // partie entre-temps : on ne la corrige plus
+      modale('Déjà envoyée', 'Cette saisie vient de partir vers le PC. Corrige-la sur le PC, au moment de la revue.', 'D’accord');
+      await ouvrirAttente();
+      return;
+    }
+    S.mode = 'saisie';
+    S.remplace = x.uuid;
+    S.type = x.type;
+    S.montant = String(x.montant_cents / 100).replace('.', ',');
+    S.cible = x.cible;
+    S.date = x.date;
+    S.libelle = x.libelle || '';
+    render();
+  }
+
+  function confirmerAnnulation(uuid, estNote) {
+    const o = document.createElement('div');
+    o.className = 'overlay';
+    o.innerHTML = `<div class="modal">
+      <h3>Annuler cette ${estNote ? 'note' : 'saisie'} ?</h3>
+      <p>Elle ne partira jamais vers le PC. Elle reste inscrite dans l’historique de ce téléphone — rien n’est effacé — mais elle est écartée de tous les envois.</p>
+      <div class="foot">
+        <button class="sec" data-non>Garder</button>
+        <button class="prim" data-oui>Annuler la ${estNote ? 'note' : 'saisie'}</button>
+      </div>
+    </div>`;
+    o.addEventListener('click', async (e) => {
+      if (e.target === o || e.target.closest('[data-non]')) { o.remove(); return; }
+      if (e.target.closest('[data-oui]')) {
+        o.remove();
+        await Store.marquerStatut(uuid, 'annulee', null);
+        await majEnAttente();
+        await ouvrirAttente();
+      }
+    });
+    root().appendChild(o);
+  }
+
   // --- Liaison des événements ---
   function bind() {
     const r = root();
@@ -513,6 +647,7 @@
       S.type = b.dataset.type;
       // Si la cible choisie n'est plus permise pour ce type, on la retire.
       if (S.cible && !ciblesVisibles().find((c) => c.cle === S.cible)) S.cible = null;
+      poserCibleDefaut();
       render();
     });
     r.querySelectorAll('[data-cible]').forEach((b) => b.onclick = () => {
@@ -539,8 +674,12 @@
         case 'charger': ouvrirFichierRef(); break;
         case 'date-saisie': ouvrirCal('saisie'); break;
         case 'date-note': ouvrirCal('note'); break;
+        case 'voir-attente': ouvrirAttente(); break;
       }
     });
+    r.querySelectorAll('[data-corriger]').forEach((b) => b.onclick = () => corriger(b.dataset.corriger));
+    r.querySelectorAll('[data-annuler]').forEach((b) => b.onclick = () => confirmerAnnulation(b.dataset.annuler, false));
+    r.querySelectorAll('[data-annuler-note]').forEach((b) => b.onclick = () => confirmerAnnulation(b.dataset.annulerNote, true));
   }
   // Le bouton « Ajouter la note » s'arme sans re-render complet (frappe fluide).
   function majBoutonNote() {
@@ -611,6 +750,7 @@
     try {
       const ref = await Store.lireReferentiel();
       if (ref && ref.cibles) S.ref = { cibles: ref.cibles, genere_le: ref.genere_le };
+      poserCibleDefaut();
       await majEnAttente();
     } catch (e) { console.error('Init stockage :', e); }
     render();

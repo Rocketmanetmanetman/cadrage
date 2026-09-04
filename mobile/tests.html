@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Cadrage mobile — tests</title>
+  <title>Budget mobile — tests</title>
   <style>
     body { font: 14px/1.5 system-ui, sans-serif; margin: 20px; background: #F7F3EC; color: #2C2825; }
     h1 { font-size: 18px; } .ok { color: #157049; } .ko { color: #A02E24; font-weight: 700; }
@@ -111,6 +111,31 @@
     ok(!Core.especesPossible({ cle: 'env:9', nom: 'Vieux', genre: 'enveloppe', pour_depense: true, pour_avance: true }),
       'référentiel ANCIEN (sans le drapeau) : case masquée partout — aucun risque');
     ok(!Core.especesPossible(null), 'aucune cible sélectionnée : pas de case espèces');
+
+    // --- v22 : la cible par défaut, désignée par le PC ------------------
+    // ⚠️ Le téléphone n'a AUCUNE règle métier : il obéit au drapeau.
+    const avecDefaut = Core.parseReferentiel(JSON.stringify({ format: 'cadrage-cibles', version: 1, genere_le: '2026-09-04 09:00:00', cibles: [
+      { cle: 'env:1', nom: 'Courses', genre: 'enveloppe', icone: 'cart', couleur: 'sarcelle', pour_depense: true, pour_avance: true, defaut: false },
+      { cle: 'env:2', nom: 'Dispo', genre: 'enveloppe', icone: 'wallet', couleur: 'bleu', pour_depense: true, pour_avance: true, defaut: true },
+      { cle: 'proj:5', nom: 'Vacances', genre: 'projet', icone: null, couleur: 'bleu', pour_depense: true, pour_avance: false, defaut: false },
+    ] })).cibles;
+    eq(Core.ciblesPourType(avecDefaut, 'depense')[0].nom, 'Dispo', 'la cible par défaut passe EN TÊTE');
+    eq(Core.ciblesPourType(avecDefaut, 'avance')[0].nom, 'Dispo', 'en tête aussi pour une avance');
+    // Le tri ne casse pas la règle des types : le projet reste exclu.
+    ok(!Core.ciblesPourType(avecDefaut, 'avance').find((c) => c.genre === 'projet'), 'le tri ne fait pas entrer un projet dans les avances');
+    eq(Core.ciblesPourType(avecDefaut, 'depense').length, 3, 'aucune cible perdue par le tri');
+    eq(Core.cibleDefaut(avecDefaut, 'depense').cle, 'env:2', 'la cible à cocher d’office est celle que le PC a marquée');
+    // ⚠️ LISTE ANCIENNE (sans le drapeau) : ordre INCHANGÉ, rien de coché.
+    eq(Core.ciblesPourType(refOk.cibles, 'depense')[0].nom, 'Courses', 'liste ancienne : l’ordre du PC est respecté');
+    eq(Core.cibleDefaut(refOk.cibles, 'depense'), null, 'liste ancienne : aucune cible cochée d’office');
+    // Un projet marqué par erreur ne remonte JAMAIS en tête (il doit rester
+    // après le séparateur qui le sépare des enveloppes).
+    const projDefaut = [
+      { cle: 'env:1', nom: 'Courses', genre: 'enveloppe', pour_depense: true, defaut: false },
+      { cle: 'proj:9', nom: 'Bizarre', genre: 'projet', pour_depense: true, defaut: true },
+    ];
+    eq(Core.ciblesPourType(projDefaut, 'depense')[0].nom, 'Courses', 'un projet marqué par défaut ne passe pas devant les enveloppes');
+    eq(Core.cibleDefaut(projDefaut, 'depense'), null, 'et il n’est pas coché d’office');
 
     // --- Bilan ---
     const bilan = document.getElementById('bilan');

@@ -200,3 +200,15 @@ textarea.txt { min-height: 120px; resize: none; }
 .note-item { background: var(--surface); border: 1px solid var(--b2); border-radius: 12px; padding: 11px 13px; }
 .note-item .txt-n { font: 500 13px/1.5 var(--font); color: var(--ink); white-space: pre-wrap; }
 .note-item .meta { margin-top: 5px; font: 500 11px/1 var(--font); color: var(--muted); }
+
+/* --- Écran « En attente d'envoi » (04-09-26) : corriger avant l'envoi --- */
+.att-intro { margin: 4px 0 12px; font: 500 12.5px/1.5 var(--font); color: var(--muted); }
+.att-ligne { border: 1px solid var(--b2); border-radius: 14px; background: var(--surface); padding: 12px 14px; margin-bottom: 10px; }
+.att-haut { display: flex; align-items: center; gap: 8px; }
+.att-pastille { flex: none; font: 600 10.5px/1 var(--font); padding: 5px 9px; border-radius: 999px; background: var(--b1); color: var(--t2); }
+.att-cible { flex: 1; min-width: 0; font: 600 14px/1.2 var(--font); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.att-montant { flex: none; font: 700 15px/1 var(--font); color: var(--ink); font-variant-numeric: tabular-nums; }
+.att-bas { margin-top: 5px; font: 500 11.5px/1.4 var(--font); color: var(--muted); }
+.att-actions { display: flex; gap: 6px; margin-top: 8px; }
+.att-actions .lien { flex: 1; padding: 9px 8px; border: 1px solid var(--b2); border-radius: 10px; text-decoration: none; }
+.att-actions .lien.danger { color: #A02E24; }

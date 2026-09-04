@@ -123,7 +123,7 @@ window.Core = (function () {
     try { doc = JSON.parse(texte); }
     catch { return { ok: false, erreur: 'Fichier illisible (pas un JSON valide).' }; }
     if (!doc || doc.format !== 'cadrage-cibles') {
-      return { ok: false, erreur: 'Ce fichier n’est pas une liste de cibles Cadrage.' };
+      return { ok: false, erreur: 'Ce fichier n’est pas une liste de cibles Budget.' };
     }
     if (doc.version !== 1) {
       // Version inconnue : signalé, jamais bloquant pour consulter la file
@@ -138,7 +138,21 @@ window.Core = (function () {
   // drapeaux du référentiel sans connaître les règles métier (§3-47a).
   function ciblesPourType(cibles, type) {
     const drapeau = type === 'avance' ? 'pour_avance' : 'pour_depense';
-    return (cibles || []).filter((c) => c[drapeau] === true);
+    const gardees = (cibles || []).filter((c) => c[drapeau] === true);
+    // v22 — LA CIBLE PAR DÉFAUT PASSE EN TÊTE. C'est le PC qui la désigne
+    // (drapeau `defaut` du référentiel) : le téléphone n'a aucune règle à
+    // connaître, et une liste ancienne (sans le drapeau) garde exactement
+    // l'ordre d'avant. Jamais un projet : il doit rester après le
+    // séparateur qui le sépare des enveloppes.
+    const i = gardees.findIndex((c) => c.defaut === true && c.genre !== 'projet');
+    if (i > 0) gardees.unshift(gardees.splice(i, 1)[0]);
+    return gardees;
+  }
+
+  // La cible que le téléphone coche d'office, ou null. Même règle que
+  // ci-dessus : elle doit être permise pour le type courant.
+  function cibleDefaut(cibles, type) {
+    return ciblesPourType(cibles, type).find((c) => c.defaut === true && c.genre !== 'projet') || null;
   }
 
   // « Payé en espèces » possible sur cette cible ? (§3-57e) Le téléphone
@@ -152,6 +166,6 @@ window.Core = (function () {
     dateISO, horodatage, dateFr, dateValide,
     parseCents, euros, uuid,
     lotFilename, buildLot, lotJson,
-    parseReferentiel, ciblesPourType, especesPossible,
+    parseReferentiel, ciblesPourType, cibleDefaut, especesPossible,
   };
 })();

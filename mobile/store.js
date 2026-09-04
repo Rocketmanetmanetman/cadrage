@@ -10,8 +10,11 @@
 window.Store = (function () {
   'use strict';
 
+  // ⚠️ LE NOM DE LA BASE NE CHANGE JAMAIS, même quand l'application est
+  // renommée : le renommer effacerait toute la file locale (§3-67m — on
+  // renomme ce qui s'affiche, jamais ce qui identifie).
   const DB_NOM = 'cadrage-mobile';
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
   let _db = null;
 
   // Ouverture + création des magasins (migration additive uniquement).
@@ -36,6 +39,16 @@ window.Store = (function () {
         // meta : référentiel des cibles + petits réglages (clé libre).
         if (!db.objectStoreNames.contains('meta')) {
           db.createObjectStore('meta', { keyPath: 'cle' });
+        }
+        // v2 — statuts : { uuid, statut:'remplacee'|'annulee', par, le }.
+        //
+        // ⚠️ CORRIGER N'EFFACE RIEN. Une saisie n'est jamais réécrite : la
+        // version corrigée est une LIGNE NEUVE (nouvel UUID) et l'ancienne
+        // reçoit ici un statut qui l'exclut de tous les envois — « Tout
+        // renvoyer » compris, sinon une saisie corrigée reviendrait en
+        // double après une restauration du PC (§3-47b).
+        if (!db.objectStoreNames.contains('statuts')) {
+          db.createObjectStore('statuts', { keyPath: 'uuid' });
         }
       };
       req.onsuccess = () => { _db = req.result; resolve(_db); };
@@ -97,27 +110,48 @@ window.Store = (function () {
   const listerEnvois = () => ouvrir().then((db) =>
     toArray(db.transaction('envois', 'readonly').objectStore('envois')));
 
+  const listerStatuts = () => ouvrir().then((db) =>
+    toArray(db.transaction('statuts', 'readonly').objectStore('statuts')));
+
   // Ensemble des UUID déjà envoyés (pour calculer « en attente »).
   async function uuidsEnvoyes() {
     const envois = await listerEnvois();
     return new Set(envois.map((e) => e.uuid));
   }
 
+  // UUID remplacés ou annulés : ils ne partent PLUS JAMAIS, nulle part.
+  async function uuidsMorts() {
+    const statuts = await listerStatuts();
+    return new Set(statuts.map((s) => s.uuid));
+  }
+
   // Saisies + notes NON encore envoyées, triées par ordre d'insertion (seq).
   async function enAttente() {
-    const [saisies, notes, envoyes] = await Promise.all([listerSaisies(), listerNotes(), uuidsEnvoyes()]);
+    const [saisies, notes, envoyes, morts] = await Promise.all(
+      [listerSaisies(), listerNotes(), uuidsEnvoyes(), uuidsMorts()]);
     const tri = (a, b) => (a.seq || 0) - (b.seq || 0);
-    return {
-      saisies: saisies.filter((s) => !envoyes.has(s.uuid)).sort(tri),
-      notes: notes.filter((n) => !envoyes.has(n.uuid)).sort(tri),
-    };
+    const vivant = (x) => !envoyes.has(x.uuid) && !morts.has(x.uuid);
+    return { saisies: saisies.filter(vivant).sort(tri), notes: notes.filter(vivant).sort(tri) };
   }
 
   // Tout l'historique (pour « Tout renvoyer » — auto-réparation §3-47b).
+  //
+  // ⚠️ LES REMPLACÉES ET LES ANNULÉES EN SONT EXCLUES, elles aussi : ce
+  // bouton sert à réparer un PC restauré, pas à ressusciter une saisie que
+  // tu as corrigée. Les inclure remettrait le doublon que la correction
+  // venait justement d'éviter.
   async function tout() {
-    const [saisies, notes] = await Promise.all([listerSaisies(), listerNotes()]);
+    const [saisies, notes, morts] = await Promise.all([listerSaisies(), listerNotes(), uuidsMorts()]);
     const tri = (a, b) => (a.seq || 0) - (b.seq || 0);
-    return { saisies: saisies.sort(tri), notes: notes.sort(tri) };
+    const vivant = (x) => !morts.has(x.uuid);
+    return { saisies: saisies.filter(vivant).sort(tri), notes: notes.filter(vivant).sort(tri) };
+  }
+
+  // Marque une ligne remplacée par une version corrigée (ou annulée, sans
+  // remplaçante). Écriture APPEND-ONLY : la ligne d'origine reste intacte.
+  async function marquerStatut(uuid, statut, par) {
+    await tx('statuts', 'readwrite', (t) =>
+      t.objectStore('statuts').put({ uuid, statut, par: par || null, le: Core.horodatage() }));
   }
 
   // Marque une liste d'UUID comme envoyés dans le lot `lot` (append-only).
@@ -161,6 +195,7 @@ window.Store = (function () {
     ouvrir, demanderPersistance,
     ajouterSaisie, ajouterNote,
     listerSaisies, listerNotes, enAttente, tout,
+    listerStatuts, marquerStatut, uuidsEnvoyes,
     marquerEnvoyes,
     enregistrerReferentiel, lireReferentiel,
     prochaineSeq,
