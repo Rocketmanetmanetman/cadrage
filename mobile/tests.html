@@ -137,6 +137,39 @@
     eq(Core.ciblesPourType(projDefaut, 'depense')[0].nom, 'Courses', 'un projet marqué par défaut ne passe pas devant les enveloppes');
     eq(Core.cibleDefaut(projDefaut, 'depense'), null, 'et il n’est pas coché d’office');
 
+    // --- Code de liaison avec le relais (29-11-2026) --------------------
+    // ⚠️ Adresse et clé INVENTÉES : ce fichier est public.
+    const urlFaux = 'https://script.google.com/macros/s/AKfyFAUX_relais-0123/exec';
+    const cleFausse = '0123456789abcdef'.repeat(4);
+    const fabriquer = (o) => 'RELAIS-BUDGET-1:' + btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_');
+    const codeOk = fabriquer({ url: urlFaux, cle: cleFausse });
+    const lu = Core.parseCodeLiaison(codeOk);
+    ok(lu.ok && lu.url === urlFaux && lu.secret === cleFausse, 'code de liaison valide : adresse et clé retrouvées');
+    ok(Core.parseCodeLiaison('  ' + codeOk.slice(0, 30) + '\n ' + codeOk.slice(30) + ' \n').ok,
+      'espaces et retours à la ligne glissés par une appli de notes : ignorés');
+    ok(Core.parseCodeLiaison(codeOk.replace(/=+$/, '')).ok, 'code sans le « = » final : accepté');
+    ok(!Core.parseCodeLiaison('').ok, 'champ vide : refusé');
+    ok(!Core.parseCodeLiaison(codeOk.replace('RELAIS-BUDGET-1:', 'AUTRE-1:')).ok, 'mauvais préfixe : refusé');
+    ok(!Core.parseCodeLiaison(codeOk.slice(0, 40)).ok, 'code tronqué : refusé');
+    // L'adresse ne peut être QUE celle d'une application Web Google.
+    ok(!Core.parseCodeLiaison(fabriquer({ url: 'https://exemple.com/macros/s/X/exec', cle: cleFausse })).ok,
+      'adresse hors de script.google.com : refusée');
+    ok(!Core.parseCodeLiaison(fabriquer({ url: 'http://script.google.com/macros/s/X/exec', cle: cleFausse })).ok,
+      'adresse en http (non chiffré) : refusée');
+    ok(!Core.parseCodeLiaison(fabriquer({ url: urlFaux.replace('/exec', '/dev'), cle: cleFausse })).ok,
+      'adresse /dev (test, privée) : refusée');
+    ok(!Core.parseCodeLiaison(fabriquer({ url: urlFaux, cle: cleFausse.slice(1) })).ok, 'clé de 63 caractères : refusée');
+    ok(!Core.parseCodeLiaison(fabriquer({ url: urlFaux, cle: cleFausse.toUpperCase() })).ok, 'clé hors hexadécimal minuscule : refusée');
+    ok(!Core.parseCodeLiaison(fabriquer({ url: urlFaux })).ok, 'clé absente : refusée');
+
+    // --- La liste reçue du PC remplace-t-elle celle du téléphone ? ------
+    ok(Core.listeAPrendre(null, '2026-11-29 10:59:22'), 'téléphone sans liste : on prend celle du PC');
+    ok(Core.listeAPrendre('2026-11-29 10:59:22', '2026-11-29 19:00:00'), 'liste du PC plus récente : on la prend');
+    ok(!Core.listeAPrendre('2026-11-29 19:00:00', '2026-11-29 19:00:00'), 'même liste : on ne redessine pas');
+    ok(!Core.listeAPrendre('2026-11-29 19:00:00', '2026-11-29 10:59:22'), 'liste du PC plus ancienne : on garde la nôtre');
+    ok(!Core.listeAPrendre('2026-11-29 19:00:00', null), 'liste du PC sans date : on garde la nôtre');
+    ok(Core.listeAPrendre('2026-09-30 23:59:59', '2026-10-01 00:00:00'), 'changement de mois : l’ordre des dates tient');
+
     // --- Bilan ---
     const bilan = document.getElementById('bilan');
     bilan.textContent = fail === 0 ? `✅ ${pass} tests OK, 0 échec` : `❌ ${fail} échec(s) sur ${pass + fail}`;

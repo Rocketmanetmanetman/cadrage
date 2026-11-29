@@ -47,6 +47,12 @@
     attente: { saisies: [], notes: [] },
     cal: null,            // { annee, mois, pour: 'saisie'|'note' } si calendrier ouvert
     confirm: null,        // données de l'overlay de confirmation
+    // Liaison avec le PC par le relais Google (29-11-2026).
+    liaison: null,        // { url, secret, lie_le } ou null (= comme avant)
+    echange: null,        // { ok_le, echec_le, echec, refus } — dernier échange
+    refEnAttente: null,   // liste reçue, posée au prochain redessin
+    envoiManuel: false,   // « Envoyer maintenant » en cours
+    codeSaisi: '',        // le code collé, avant le test
   };
 
   const root = () => document.getElementById('app');
@@ -70,11 +76,23 @@
     if (d) S.cible = d.cle;
   }
 
+  // Une liste reçue du PC n'est posée qu'au redessin : changer les cibles
+  // sous les doigts (récap ouvert, frappe en cours) ferait perdre la saisie.
+  function appliquerListeEnAttente() {
+    if (!S.refEnAttente) return;
+    S.ref = S.refEnAttente;
+    S.refEnAttente = null;
+    if (S.cible && !S.ref.cibles.find((c) => c.cle === S.cible)) S.cible = null;
+    poserCibleDefaut();
+  }
+
   // --- Rendu ---
   function render() {
+    appliquerListeEnAttente();
     const scroll = document.querySelector('.chips');
     const sx = scroll ? scroll.scrollLeft : 0;
     root().innerHTML = S.mode === 'attente' ? ecranAttente()
+      : S.mode === 'liaison' ? ecranLiaison()
       : S.mode === 'note' ? ecranNote() : ecranSaisie();
     bind();
     const nc = document.querySelector('.chips');
@@ -160,12 +178,16 @@
     // saisir (la cible est obligatoire et doit correspondre au PC). Le
     // bloc-notes, lui, reste accessible par la bascule d'en-tête.
     if (!S.ref) {
+      const lie = !!S.liaison;
       return enTete() + barreEtat() + `
         <div class="vide-box">
           <span class="ic">${svg('list')}</span>
-          <h2>Charge d’abord ta liste de cibles</h2>
-          <p>Le téléphone a besoin de la liste de tes enveloppes et projets (le fichier <b>cibles.json</b> déposé par ton PC dans ton dossier Google Drive) avant de pouvoir enregistrer une dépense.</p>
-          <button class="btn2 envoi" data-act="charger">${svg('list')} Charger la liste des cibles</button>
+          <h2>${lie ? 'Ta liste de cibles arrive' : 'Charge d’abord ta liste de cibles'}</h2>
+          <p>${lie
+            ? 'Ce téléphone est lié à ton PC : la liste de tes enveloppes et projets arrive toute seule, dès qu’il y a du réseau et que ton PC l’a déposée.'
+            : 'Le téléphone a besoin de la liste de tes enveloppes et projets (le fichier <b>cibles.json</b> déposé par ton PC dans ton dossier Google Drive) avant de pouvoir enregistrer une dépense.'}</p>
+          <button class="btn2 envoi" data-act="charger">${svg('list')} ${lie ? 'Réessayer maintenant' : 'Charger la liste des cibles'}</button>
+          <button class="btn2" data-act="liaison">${lie ? 'Liaison avec le PC' : 'Lier ce téléphone au PC'}</button>
           <p style="margin-top:14px;margin-bottom:0">Tu peux quand même écrire une note (bascule « Note » en haut).</p>
         </div>
         <input id="fichier-ref" type="file" accept=".json,application/json" style="display:none">`;
@@ -418,14 +440,16 @@
     const c = S.confirm;
     const o = document.createElement('div');
     o.className = 'confirm';
+    const suite = S.liaison
+      ? `<div class="empilee">${svg('send')} Part vers ton PC</div>`
+      : `<div class="empilee">${svg('cloudoff')} Empilée localement · synchro plus tard</div>`;
     o.innerHTML = c.note
-      ? `<div class="rond">${svg('check')}</div><div class="titre">Note ajoutée</div>
-         <div class="empilee">${svg('cloudoff')} Empilée localement · synchro plus tard</div>`
+      ? `<div class="rond">${svg('check')}</div><div class="titre">Note ajoutée</div>${suite}`
       : `<div class="rond">${svg('check')}</div>
          <div class="titre">${c.type === 'avance' ? 'Avance enregistrée' : 'Dépense enregistrée'}</div>
          <div class="det num">${Core.euros(c.cents)}</div>
          <div class="chip-c">${esc(c.nom)}</div>
-         <div class="empilee">${svg('cloudoff')} Empilée localement · synchro plus tard</div>`;
+         ${suite}`;
     root().appendChild(o);
   }
 
@@ -447,18 +471,42 @@
   // l'écran de saisie et l'écran de note : « Envoyer » ne doit JAMAIS
   // redevenir un bouton collé sous « Enregistrer » (l'erreur de l'utilisateur).
   // `avecLiens` : les liens secondaires n'ont de sens que sur la saisie.
+  //
+  // Avec la liaison (29-11-2026), le bloc garde sa forme et ses boutons ; il
+  // dit en plus la date du dernier échange réussi avec le PC, et le dernier
+  // échec s'il y en a un — rien ne peut rester en retard sans que ça se voie.
   function blocEnvoi(avecLiens) {
     const n = S.enAttente;
+    const l = S.liaison;
+    const e = S.echange || {};
+    let etat = n > 0
+      ? `<b>${n}</b> ${n > 1 ? 'saisies en attente d’envoi' : 'saisie en attente d’envoi'}`
+      : 'Tout est envoyé.';
+    if (l) {
+      if (n > 0) {
+        etat += S.envoiManuel ? ' — envoi en cours…'
+          : e.refus ? ' — en attente d’une nouvelle liaison.'
+          : (n > 1 ? ' — elles partiront toutes seules.' : ' — elle partira toute seule.');
+      }
+      etat += `<br>${e.ok_le ? `Dernier échange avec le PC : ${quand(e.ok_le)}.` : 'Aucun échange avec le PC pour l’instant.'}`;
+      if (e.echec) etat += `<br><span class="alerte">${e.refus ? '' : 'Dernier essai raté : '}${esc(e.echec)}</span>`;
+    }
+    const libEnvoi = l ? 'Envoyer maintenant' : 'Envoyer';
     return `<div class="envoi-bloc">
       <div class="titre">Envoi vers le PC</div>
-      <div class="etat">${n > 0
-        ? `<b>${n}</b> ${n > 1 ? 'saisies en attente d’envoi' : 'saisie en attente d’envoi'}`
-        : 'Tout est envoyé.'}</div>
-      <button class="btn2 envoi" data-act="envoyer">${svg('send')} ${n > 0 ? `Envoyer (${n})` : 'Envoyer'}</button>
+      <div class="etat">${etat}</div>
+      <button class="btn2 envoi" data-act="envoyer" ${S.envoiManuel ? 'disabled' : ''}>${svg('send')} ${n > 0 ? `${libEnvoi} (${n})` : libEnvoi}</button>
       ${n > 0 ? `<button class="lien" data-act="voir-attente">Voir et corriger ce qui n’est pas parti</button>` : ''}
       ${avecLiens ? `<button class="lien" data-act="charger">Mettre à jour la liste des cibles</button>
-      <button class="lien" data-act="renvoyer">Tout renvoyer (après une restauration du PC)</button>` : ''}
+      <button class="lien" data-act="renvoyer">Tout renvoyer (après une restauration du PC)</button>
+      <button class="lien" data-act="liaison">${l ? 'Liaison avec le PC : active' : 'Lier ce téléphone au PC'}</button>` : ''}
     </div>`;
+  }
+
+  // « 29/11 à 19:40 » depuis un horodatage « AAAA-MM-JJ HH:MM:SS ».
+  function quand(h) {
+    const s = String(h || '');
+    return `${Core.dateFr(s.slice(0, 10)).slice(0, 5)} à ${s.slice(11, 16)}`;
   }
 
   function telecharger(nom, contenu) {
@@ -485,12 +533,317 @@
     modale('Fichier prêt', `Le fichier <b>${esc(prep.nom)}</b> a été téléchargé. Ouvre l’appli <b>Google Drive</b>, entre dans ton dossier <b>synchronisation</b> et importe-le (bouton +). Ton PC le récupérera tout seul.`, 'C’est noté', true);
   }
 
-  // Envoi « silencieux » après une saisie : en 9b, on ne peut pas déposer
-  // seul le fichier dans Drive (pas d'API). On n'AUTO-télécharge donc pas à
-  // chaque saisie (ce serait envahissant) — l'indicateur « X en attente »
-  // invite à envoyer par lot quand l'utilisateur le décide. La 9c
-  // remplacera ceci par un vrai envoi silencieux automatique.
-  function envoiSilencieux() { /* volontairement inactif en 9b — voir 9c */ }
+  // --- Liaison avec le PC par le relais Google (29-11-2026) ---------------
+  //
+  // ⚠️ SANS LIAISON, OU QUAND ELLE EST EN PANNE, L'APPLI SE COMPORTE EXACTEMENT
+  // COMME AVANT : fichier téléchargé, liste choisie à la main. Ces deux
+  // chemins restent toujours proposés quand le relais ne répond pas.
+  //
+  // Le relais (relais/relais.gs, dans le compte Google) ne sait faire que
+  // deux choses : déposer un lot dans le dossier d'échange, rendre la liste
+  // des cibles. Renvoyer n'est jamais un risque : le relais (par le nom du
+  // lot) ET le PC (par l'UUID de chaque ligne) dédoublonnent.
+
+  class ErreurRelais extends Error {
+    constructor(message, refus) { super(message); this.refus = !!refus; }
+  }
+
+  async function appelRelais(corps, liaison) {
+    const l = liaison || S.liaison;
+    if (!l) throw new ErreurRelais('Ce téléphone n’est pas lié au PC.');
+    const ctl = new AbortController();
+    const minuterie = setTimeout(() => ctl.abort(), 30000);
+    let rep;
+    try {
+      // text/plain : pas de pré-requête CORS (que Google refuse). Le service
+      // worker laisse passer : il n'intercepte que les GET de même origine.
+      const r = await fetch(l.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(Object.assign({}, corps, { cle: l.secret })),
+        redirect: 'follow', cache: 'no-store', signal: ctl.signal,
+      });
+      if (!r.ok) throw new ErreurRelais(`Le relais a répondu ${r.status}.`);
+      rep = await r.json();
+    } catch (e) {
+      if (e instanceof ErreurRelais) throw e;
+      throw new ErreurRelais('Pas de réseau, ou relais injoignable.');
+    } finally { clearTimeout(minuterie); }
+    if (!rep || rep.ok !== true) {
+      const refus = !!(rep && rep.erreur === 'refusé');
+      throw new ErreurRelais(refus
+        ? 'Le relais refuse le code de liaison : refais la liaison.'
+        : `Le relais a répondu : ${(rep && rep.erreur) || 'réponse inattendue'}.`, refus);
+    }
+    return rep;
+  }
+
+  // Dernier échange réussi / dernier échec — gardé sur le téléphone pour
+  // que l'état se voie encore après une fermeture de l'appli.
+  async function noterEchange(erreur) {
+    const e = Object.assign({}, S.echange || {}, { cle: 'echange' });
+    if (erreur) { e.echec_le = Core.horodatage(); e.echec = erreur.message; e.refus = !!erreur.refus; }
+    else { e.ok_le = Core.horodatage(); e.echec_le = null; e.echec = null; e.refus = false; }
+    S.echange = e;
+    try { await Store.ecrireMeta(e); } catch (x) { console.error('echange :', x); }
+  }
+
+  // UN SEUL ÉCHANGE À LA FOIS avec le relais : chaque demande attend la
+  // précédente. Un échec ne bloque pas la suivante.
+  let fileRelais = Promise.resolve();
+  function enSerie(travail) {
+    const p = fileRelais.then(travail, travail);
+    fileRelais = p.catch(() => {});
+    return p;
+  }
+
+  // Dépose les lignes de `source` ('attente' ou 'tout') par le relais.
+  // ⚠️ Une ligne n'est marquée « partie » qu'APRÈS le « ok » du relais : en
+  // cas d'échec elle reste en attente, visible, et repartira toute seule.
+  // Rend le nombre de lignes parties (0 = rien à envoyer, aucun appel).
+  async function deposerParRelais(source) {
+    const prep = await fabriquerLot(source);
+    if (!prep) return 0;
+    await appelRelais({ action: 'deposer', nom: prep.nom, contenu: Core.lotJson(prep.lot) });
+    await Store.marquerEnvoyes(prep.uuids, prep.lotUuid, Core.horodatage());
+    return prep.uuids.length;
+  }
+
+  // Envoi AUTOMATIQUE : après chaque saisie ou note confirmée, à
+  // l'ouverture, au retour au premier plan, au retour du réseau, et toutes
+  // les deux minutes à l'écran. Ne bloque jamais l'écran, ne montre aucune
+  // fenêtre : l'état se lit dans le bloc « Envoi vers le PC ».
+  let autoPrevu = null;
+  function envoiSilencieux() {
+    if (!S.liaison) return Promise.resolve();
+    if (autoPrevu) return autoPrevu; // déjà prévu : il prendra tout ce qui attend
+    const p = enSerie(async () => {
+      autoPrevu = null; // une saisie faite PENDANT l'envoi en prévoira un autre
+      if (!S.liaison) return;
+      let n = 0;
+      try { n = await deposerParRelais('attente'); }
+      catch (e) { await noterEchange(e); await majEnAttente(); rafraichir(); return; }
+      if (n > 0) {
+        await noterEchange(null);
+        await majEnAttente();
+        rafraichir();
+        rafraichirListe(); // le PC a peut-être changé depuis
+      }
+    });
+    autoPrevu = p;
+    return p;
+  }
+
+  // Prend la liste rendue par le relais si elle est plus récente.
+  // Rend 'nouvelle' | 'inchangee' | 'pas-prete'.
+  async function prendreListe(rep) {
+    if (rep.pret !== true) return 'pas-prete';
+    const r = Core.parseReferentiel(rep.contenu || '');
+    if (!r.ok) throw new ErreurRelais(r.erreur);
+    const actuelle = S.refEnAttente || S.ref;
+    if (!Core.listeAPrendre(actuelle && actuelle.genere_le, r.genere_le)) return 'inchangee';
+    await Store.enregistrerReferentiel(r.cibles, r.genere_le);
+    S.refEnAttente = { cibles: r.cibles, genere_le: r.genere_le };
+    return 'nouvelle';
+  }
+
+  async function lireListe() {
+    const rep = await appelRelais({ action: 'liste' });
+    await noterEchange(null);
+    const res = await prendreListe(rep);
+    rafraichir();
+    return res;
+  }
+
+  // Lecture AUTOMATIQUE de la liste (mêmes moments que l'envoi).
+  let listePrevue = null;
+  function rafraichirListe() {
+    if (!S.liaison) return Promise.resolve(null);
+    if (listePrevue) return listePrevue;
+    const p = enSerie(async () => {
+      listePrevue = null;
+      if (!S.liaison) return null;
+      try { return await lireListe(); }
+      catch (e) { await noterEchange(e); rafraichir(); return null; }
+    });
+    listePrevue = p;
+    return p;
+  }
+
+  // Mise à jour de l'écran SANS déranger. Jamais de redessin complet pendant
+  // une frappe ou quand une fenêtre est ouverte : il effacerait le récap ou
+  // fermerait le clavier. Seuls l'état et le bloc d'envoi sont alors mis à
+  // jour ; le reste suit au prochain geste.
+  function ecranOccupe() {
+    const r = root();
+    const a = document.activeElement;
+    return !!(S.cal || r.querySelector('.overlay')
+      || (a && r.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')));
+  }
+  async function rafraichir() {
+    if (!ecranOccupe()) {
+      if (S.mode === 'attente') S.attente = await Store.enAttente();
+      render();
+      return;
+    }
+    const r = root();
+    const barre = r.querySelector(':scope > .etat');
+    if (barre) barre.outerHTML = barreEtat();
+    const bloc = r.querySelector('.envoi-bloc');
+    if (bloc) {
+      bloc.outerHTML = blocEnvoi(S.mode === 'saisie');
+      bindActes(r.querySelector('.envoi-bloc'));
+    }
+  }
+
+  // « Envoyer maintenant » / « Tout renvoyer » quand la liaison est faite.
+  // En cas d'échec, l'ancien chemin (le fichier) est PROPOSÉ, jamais imposé.
+  async function envoyerMaintenant(source) {
+    S.envoiManuel = true;
+    rafraichir();
+    let n = 0;
+    let erreur = null;
+    try { n = await enSerie(() => deposerParRelais(source)); } catch (e) { erreur = e; }
+    S.envoiManuel = false;
+    if (erreur) await noterEchange(erreur);
+    else if (n > 0) await noterEchange(null);
+    await majEnAttente();
+    await rafraichir();
+    if (erreur) {
+      choix('Envoi impossible',
+        `${esc(erreur.message)}<br><br>Rien n’est perdu : ${source === 'tout' || erreur.refus ? 'tes saisies restent sur ce téléphone' : 'tes saisies restent en attente et repartiront toutes seules'}. Tu peux aussi envoyer par fichier, comme avant.`,
+        'Plus tard', 'Envoyer par fichier', () => envoyer(source));
+      return;
+    }
+    if (n === 0) { modale('Rien à envoyer', 'Toutes tes saisies sont déjà envoyées.', 'D’accord'); return; }
+    rafraichirListe();
+    modale(source === 'tout' ? 'Tout est renvoyé' : 'Envoyé',
+      `${n} ${n > 1 ? 'lignes sont parties' : 'ligne est partie'} vers ton PC. Tu les retrouveras à la revue (bouton « Synchroniser »).`, 'Parfait');
+  }
+
+  // « Mettre à jour la liste des cibles » quand la liaison est faite.
+  async function mettreAJourListe() {
+    let res = null;
+    let erreur = null;
+    try { res = await enSerie(() => lireListe()); } catch (e) { erreur = e; }
+    if (erreur) {
+      await noterEchange(erreur);
+      await rafraichir();
+      choix('Liste non reçue',
+        `${esc(erreur.message)}<br><br>Tu peux choisir le fichier <b>budget cibles.json</b> à la main, comme avant.`,
+        'Plus tard', 'Choisir le fichier', ouvrirFichierRef);
+      return;
+    }
+    render();
+    if (res === 'pas-prete') {
+      modale('Liste pas encore prête', 'Ton PC n’a pas encore déposé sa liste. Ouvre l’appli Budget sur le PC, puis réessaie.', 'D’accord');
+      return;
+    }
+    const ref = S.ref;
+    modale(res === 'nouvelle' ? 'Liste mise à jour' : 'Liste déjà à jour',
+      `${ref.cibles.length} cible(s) à jour du ${Core.dateFr((ref.genere_le || '').slice(0, 10))}.`, 'Parfait');
+  }
+
+  // --- Écran « Liaison avec le PC » ---------------------------------------
+  //
+  // Un seul champ, collé UNE fois. Le code n'est enregistré qu'après un
+  // test réussi, et n'est plus jamais réaffiché.
+  function ecranLiaison() {
+    const head = `<div class="head">
+        <h1>Liaison avec le PC</h1>
+        <div class="tabs"><button data-mode="saisie" class="on">Retour</button></div>
+      </div>`;
+    const l = S.liaison;
+    if (!l) {
+      const arme = S.codeSaisi.trim() !== '';
+      return head + `
+        <p class="att-intro">Colle ici, <b>une seule fois</b>, ton code de liaison. Il commence par <b>RELAIS-BUDGET-1:</b><br>
+        Ensuite, tes dépenses partent toutes seules vers ton PC, et ta liste de cibles se met à jour toute seule.</p>
+        <div class="champ">
+          <textarea class="txt code" id="code-liaison" placeholder="RELAIS-BUDGET-1:…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">${esc(S.codeSaisi)}</textarea>
+        </div>
+        <button class="go ${arme ? 'arme' : ''}" data-act="tester-liaison" ${arme ? '' : 'disabled'}>${arme ? svg('check') : ''} Tester</button>
+        <p class="att-intro" style="margin-top:14px">Sans liaison, rien ne change : tu envoies par fichier et tu charges la liste à la main, comme avant.</p>
+        <div class="spacer"></div>`;
+    }
+    const e = S.echange || {};
+    return head + `
+      <div class="liaison-ok">
+        <div class="ic">${svg('check')}</div>
+        <h2>Liaison active</h2>
+        <p>Faite le ${esc(quand(l.lie_le))}.<br>${e.ok_le ? `Dernier échange réussi : ${esc(quand(e.ok_le))}.` : 'Aucun échange pour l’instant.'}</p>
+        ${e.echec ? `<p class="alerte" style="margin-top:8px">${esc(e.echec)}</p>` : ''}
+      </div>
+      <button class="btn2 envoi" data-act="tester-liaison">${svg('check')} Tester</button>
+      <button class="btn2" data-act="oublier-liaison">Oublier la liaison</button>
+      <p class="att-intro" style="margin-top:14px">Le code n’est plus affiché : il reste gardé sur ce téléphone seulement.</p>
+      <div class="spacer"></div>`;
+  }
+
+  async function testerLiaison() {
+    const b = root().querySelector('[data-act="tester-liaison"]');
+    if (b) { b.disabled = true; b.textContent = 'Test en cours…'; }
+    // Liaison déjà faite : on vérifie qu'elle répond, et on en profite pour
+    // envoyer ce qui attend.
+    if (S.liaison) {
+      let res = null;
+      let erreur = null;
+      try { res = await enSerie(() => lireListe()); } catch (e) { erreur = e; await noterEchange(e); }
+      render();
+      if (erreur) {
+        modale('La liaison ne répond pas', erreur.refus ? erreur.message : `${erreur.message} Réessaie quand tu auras du réseau.`, 'D’accord');
+        return;
+      }
+      envoiSilencieux();
+      modale('La liaison marche', res === 'pas-prete'
+        ? 'Le relais répond. Ton PC n’a pas encore déposé sa liste de cibles.'
+        : 'Le relais répond, et ta liste de cibles est à jour.', 'Parfait');
+      return;
+    }
+    // Première liaison : rien n'est enregistré tant que le relais n'a pas
+    // répondu « ok » avec ce code.
+    const p = Core.parseCodeLiaison(S.codeSaisi);
+    if (!p.ok) { render(); modale('Code non reconnu', p.erreur, 'D’accord'); return; }
+    const essai = { url: p.url, secret: p.secret };
+    let rep = null;
+    try { rep = await enSerie(() => appelRelais({ action: 'liste' }, essai)); } catch (e) {
+      render();
+      modale('La liaison n’est pas faite', `${e.message} Rien n’a été enregistré.`, 'D’accord');
+      return;
+    }
+    S.liaison = { cle: 'liaison', url: p.url, secret: p.secret, lie_le: Core.horodatage() };
+    await Store.ecrireMeta(S.liaison);
+    S.codeSaisi = '';
+    await noterEchange(null);
+    let res = null;
+    try { res = await prendreListe(rep); } catch (e) { await noterEchange(e); }
+    render();
+    envoiSilencieux(); // ce qui attendait part tout de suite
+    modale('Liaison faite', res === 'pas-prete'
+      ? 'Le relais répond. Ta liste de cibles arrivera dès que ton PC l’aura déposée. Tes dépenses partiront désormais toutes seules.'
+      : 'Le relais répond et ta liste de cibles est à jour. Tes dépenses partiront désormais toutes seules.', 'Parfait');
+  }
+
+  function oublierLiaison() {
+    choix('Oublier la liaison ?',
+      'Tes dépenses ne partiront plus toutes seules : tu reviendras à l’envoi par fichier. Rien n’est effacé de tes saisies. Pour la refaire, il faudra recoller le code.',
+      'Garder', 'Oublier', async () => {
+        await Store.effacerMeta('liaison');
+        await Store.effacerMeta('echange');
+        S.liaison = null;
+        S.echange = null;
+        render();
+      });
+  }
+
+  // Le bouton « Tester » s'arme sans redessin (le clavier reste ouvert).
+  function majBoutonLiaison() {
+    const go = root().querySelector('[data-act="tester-liaison"]');
+    if (!go || S.liaison) return;
+    const arme = S.codeSaisi.trim() !== '';
+    go.classList.toggle('arme', arme);
+    go.toggleAttribute('disabled', !arme);
+  }
 
   async function majEnAttente() {
     const { saisies, notes } = await Store.enAttente();
@@ -588,6 +941,25 @@
     root().appendChild(o);
   }
 
+  // --- Modale maison à deux boutons (message HTML de confiance) ---
+  function choix(titre, messageHtml, libelleNon, libelleOui, siOui) {
+    const o = document.createElement('div');
+    o.className = 'overlay';
+    o.innerHTML = `<div class="modal">
+      <h3>${esc(titre)}</h3>
+      <p>${messageHtml}</p>
+      <div class="foot">
+        <button class="sec" data-non>${esc(libelleNon)}</button>
+        <button class="prim" data-oui>${esc(libelleOui)}</button>
+      </div>
+    </div>`;
+    o.addEventListener('click', (e) => {
+      if (e.target === o || e.target.closest('[data-non]')) { o.remove(); return; }
+      if (e.target.closest('[data-oui]')) { o.remove(); siOui(); }
+    });
+    root().appendChild(o);
+  }
+
   // --- Corriger / annuler ce qui n'est pas encore parti ----------------
 
   async function ouvrirAttente() {
@@ -664,23 +1036,36 @@
     if (nt) nt.oninput = () => { S.note = nt.value; majBoutonNote(); };
     const fic = r.querySelector('#fichier-ref');
     if (fic) fic.onchange = () => { const f = fic.files && fic.files[0]; lireFichierRef(f); };
-    r.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => {
+    const cl = r.querySelector('#code-liaison');
+    if (cl) cl.oninput = () => { S.codeSaisi = cl.value; majBoutonLiaison(); };
+    bindActes(r);
+    r.querySelectorAll('[data-corriger]').forEach((b) => b.onclick = () => corriger(b.dataset.corriger));
+    r.querySelectorAll('[data-annuler]').forEach((b) => b.onclick = () => confirmerAnnulation(b.dataset.annuler, false));
+    r.querySelectorAll('[data-annuler-note]').forEach((b) => b.onclick = () => confirmerAnnulation(b.dataset.annulerNote, true));
+  }
+  // Les boutons d'action d'un morceau d'écran (tout l'écran, ou le seul bloc
+  // d'envoi quand il est redessiné sans déranger la saisie).
+  function bindActes(el) {
+    el.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => {
       switch (b.dataset.act) {
         // Le bouton n'écrit plus directement : il ouvre le récap (§3-61d).
         case 'enregistrer': recapAvantValidation(); break;
         case 'ajouter-note': ajouterNote(); break;
         case 'envoyer': confirmerEnvoi(); break;
         case 'renvoyer': confirmerRenvoi(); break;
-        case 'charger': ouvrirFichierRef(); break;
+        // Liaison faite : la liste vient du relais (le fichier reste proposé
+        // si le relais ne répond pas). Sans liaison : comme avant.
+        case 'charger': if (S.liaison) mettreAJourListe(); else ouvrirFichierRef(); break;
         case 'date-saisie': ouvrirCal('saisie'); break;
         case 'date-note': ouvrirCal('note'); break;
         case 'voir-attente': ouvrirAttente(); break;
+        case 'liaison': S.mode = 'liaison'; render(); break;
+        case 'tester-liaison': testerLiaison(); break;
+        case 'oublier-liaison': oublierLiaison(); break;
       }
     });
-    r.querySelectorAll('[data-corriger]').forEach((b) => b.onclick = () => corriger(b.dataset.corriger));
-    r.querySelectorAll('[data-annuler]').forEach((b) => b.onclick = () => confirmerAnnulation(b.dataset.annuler, false));
-    r.querySelectorAll('[data-annuler-note]').forEach((b) => b.onclick = () => confirmerAnnulation(b.dataset.annulerNote, true));
   }
+
   // Le bouton « Ajouter la note » s'arme sans re-render complet (frappe fluide).
   function majBoutonNote() {
     const go = root().querySelector('[data-act="ajouter-note"]');
@@ -709,7 +1094,9 @@
     o.className = 'overlay';
     o.innerHTML = `<div class="modal">
       <h3>Envoyer ${detail} ?</h3>
-      <p>Un fichier va être téléchargé — tu devras le déposer dans ton dossier <b>synchronisation</b> depuis l’appli Google Drive.</p>
+      <p>${S.liaison
+        ? 'Elles partent tout de suite vers ton PC, par la liaison.'
+        : 'Un fichier va être téléchargé — tu devras le déposer dans ton dossier <b>synchronisation</b> depuis l’appli Google Drive.'}</p>
       <p style="margin-top:10px">Si tu t’es trompé de bouton, ce n’est pas grave : <b>envoyer deux fois ne crée aucun doublon</b> sur ton PC.</p>
       <div class="foot">
         <button class="sec" data-non>Annuler</button>
@@ -718,7 +1105,10 @@
     </div>`;
     o.addEventListener('click', (e) => {
       if (e.target === o || e.target.closest('[data-non]')) { o.remove(); return; }
-      if (e.target.closest('[data-oui]')) { o.remove(); envoyer('attente'); }
+      if (e.target.closest('[data-oui]')) {
+        o.remove();
+        if (S.liaison) envoyerMaintenant('attente'); else envoyer('attente');
+      }
     });
     root().appendChild(o);
   }
@@ -728,7 +1118,7 @@
     o.className = 'overlay';
     o.innerHTML = `<div class="modal">
       <h3>Tout renvoyer ?</h3>
-      <p>Prépare un fichier contenant <b>toutes</b> tes saisies et notes, même celles déjà envoyées. Utile seulement après une restauration de sauvegarde sur le PC. Ton PC ignore automatiquement ce qu’il a déjà (aucun doublon).</p>
+      <p>${S.liaison ? 'Renvoie vers ton PC' : 'Prépare un fichier contenant'} <b>toutes</b> tes saisies et notes, même celles déjà envoyées. Utile seulement après une restauration de sauvegarde sur le PC. Ton PC ignore automatiquement ce qu’il a déjà (aucun doublon).</p>
       <div class="foot">
         <button class="sec" data-non>Annuler</button>
         <button class="prim" data-oui>Tout renvoyer</button>
@@ -736,7 +1126,10 @@
     </div>`;
     o.addEventListener('click', (e) => {
       if (e.target === o || e.target.closest('[data-non]')) { o.remove(); return; }
-      if (e.target.closest('[data-oui]')) { o.remove(); envoyer('tout'); }
+      if (e.target.closest('[data-oui]')) {
+        o.remove();
+        if (S.liaison) envoyerMaintenant('tout'); else envoyer('tout');
+      }
     });
     root().appendChild(o);
   }
@@ -752,12 +1145,24 @@
       if (ref && ref.cibles) S.ref = { cibles: ref.cibles, genere_le: ref.genere_le };
       poserCibleDefaut();
       await majEnAttente();
+      const l = await Store.lireMeta('liaison');
+      if (l && typeof l.url === 'string' && typeof l.secret === 'string') S.liaison = l;
+      S.echange = await Store.lireMeta('echange');
     } catch (e) { console.error('Init stockage :', e); }
     render();
     // Enregistrement du service worker (hors-ligne) — sans bloquer l'UI.
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
+    // Liaison faite : envoyer ce qui attend et relire la liste du PC — à
+    // l'ouverture, au retour au premier plan, au retour du réseau, et
+    // toutes les deux minutes tant que l'appli est à l'écran. Sans liaison,
+    // ces appels ne font rien.
+    const synchro = () => { if (!S.liaison) return; envoiSilencieux(); rafraichirListe(); };
+    synchro();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') synchro(); });
+    window.addEventListener('online', synchro);
+    setInterval(() => { if (document.visibilityState === 'visible') synchro(); }, 120000);
   }
 
   document.addEventListener('DOMContentLoaded', init);

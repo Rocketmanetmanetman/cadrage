@@ -162,10 +162,47 @@ window.Core = (function () {
     return !!(cible && cible.pour_especes === true);
   }
 
+  // --- Code de liaison avec le relais (29-11-2026) ---
+  // Fabriqué par codeDeLiaison() dans le script Google (relais/relais.gs) :
+  // « RELAIS-BUDGET-1: » + base64 « web-safe » de {"url":…,"cle":…}.
+  // Collé UNE fois sur le téléphone. Les espaces et retours à la ligne
+  // qu'une appli de notes aurait pu glisser dedans sont ignorés.
+  // Retourne { ok, url, secret } ou { ok:false, erreur }.
+  const PREFIXE_LIAISON = 'RELAIS-BUDGET-1:';
+  function parseCodeLiaison(texte) {
+    const brut = String(texte == null ? '' : texte).replace(/\s+/g, '');
+    if (!brut.startsWith(PREFIXE_LIAISON)) {
+      return { ok: false, erreur: 'Ce n’est pas un code de liaison Budget (il commence par RELAIS-BUDGET-1:).' };
+    }
+    const abime = { ok: false, erreur: 'Code de liaison abîmé — recopie-le en entier.' };
+    let o;
+    try {
+      let b = brut.slice(PREFIXE_LIAISON.length).replace(/-/g, '+').replace(/_/g, '/');
+      while (b.length % 4) b += '=';
+      const octets = Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
+      o = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(octets));
+    } catch { return abime; }
+    // L'adresse ne peut être QUE celle d'une application Web Google : un
+    // code trafiqué ne peut pas envoyer tes saisies ailleurs.
+    if (!o || typeof o.url !== 'string' || !/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(o.url)) return abime;
+    if (typeof o.cle !== 'string' || !/^[0-9a-f]{64}$/.test(o.cle)) return abime;
+    return { ok: true, url: o.url, secret: o.cle };
+  }
+
+  // La liste reçue du PC remplace-t-elle celle du téléphone ? Oui si le
+  // téléphone n'en a pas, ou si elle est PLUS RÉCENTE (genere_le au format
+  // « AAAA-MM-JJ HH:MM:SS » : l'ordre alphabétique est l'ordre du temps).
+  function listeAPrendre(genereLeLocal, genereLeRecu) {
+    if (!genereLeRecu) return false;
+    if (!genereLeLocal) return true;
+    return String(genereLeRecu) > String(genereLeLocal);
+  }
+
   return {
     dateISO, horodatage, dateFr, dateValide,
     parseCents, euros, uuid,
     lotFilename, buildLot, lotJson,
     parseReferentiel, ciblesPourType, cibleDefaut, especesPossible,
+    parseCodeLiaison, listeAPrendre,
   };
 })();

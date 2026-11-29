@@ -175,6 +175,27 @@ window.Store = (function () {
     }));
   }
 
+  // --- Petits réglages du magasin `meta` (29-11-2026) ---
+  // « liaison » : { cle, url, secret, lie_le } — le code de liaison décodé.
+  //   Gardé ICI seulement : jamais dans le code, jamais réaffiché.
+  // « echange » : { cle, ok_le, echec_le, echec } — dernier échange réussi
+  //   avec le relais, et dernier échec (effacé au succès suivant).
+  // ⚠️ Ce ne sont PAS des données de suivi : « Oublier » efface la liaison.
+  // Les saisies, notes, envois et statuts, eux, ne sont jamais effacés.
+  function lireMeta(cle) {
+    return ouvrir().then((db) => new Promise((resolve) => {
+      const req = db.transaction('meta', 'readonly').objectStore('meta').get(cle);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    }));
+  }
+  async function ecrireMeta(obj) {
+    await tx('meta', 'readwrite', (t) => t.objectStore('meta').put(obj));
+  }
+  async function effacerMeta(cle) {
+    await tx('meta', 'readwrite', (t) => t.objectStore('meta').delete(cle));
+  }
+
   // Compteur monotone d'insertion (ordre stable des lots), persisté.
   async function prochaineSeq() {
     const db = await ouvrir();
@@ -198,6 +219,7 @@ window.Store = (function () {
     listerStatuts, marquerStatut, uuidsEnvoyes,
     marquerEnvoyes,
     enregistrerReferentiel, lireReferentiel,
+    lireMeta, ecrireMeta, effacerMeta,
     prochaineSeq,
   };
 })();

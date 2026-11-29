@@ -138,10 +138,22 @@ textarea.txt { min-height: 120px; resize: none; }
   font: 700 10px/1 var(--font); letter-spacing: .14em; text-transform: uppercase;
   color: var(--t3); margin-bottom: 10px;
 }
-.envoi-bloc .etat { font: 500 12.5px/1.35 var(--font); color: var(--t2); margin-bottom: 10px; }
+.envoi-bloc .etat { display: block; font: 500 12.5px/1.35 var(--font); color: var(--t2); margin-bottom: 10px; }
 .envoi-bloc .etat b { color: var(--ink); }
 .envoi-bloc .btn2 { margin-top: 0; }
 .envoi-bloc .lien { display: block; width: 100%; margin-top: 4px; }
+
+/* Liaison avec le PC par le relais Google (29-11-2026) */
+.txt.code { min-height: 96px; font: 500 12px/1.45 ui-monospace, monospace; word-break: break-all; }
+.alerte { color: var(--orange-ink); font-weight: 600; }
+.liaison-ok {
+  text-align: center; padding: 22px 18px; border-radius: 16px; margin: 8px 0 12px;
+  background: var(--sarcelle-bg); box-shadow: inset 0 0 0 1px #CFE3E3;
+}
+.liaison-ok .ic { width: 48px; height: 48px; border-radius: 14px; background: var(--surface); color: var(--sarcelle-ink); display: inline-flex; align-items: center; justify-content: center; margin-bottom: 8px; }
+.liaison-ok .ic svg { width: 24px; height: 24px; }
+.liaison-ok h2 { margin: 0 0 6px; font: 600 16px/1.25 var(--font); color: var(--sarcelle-ink); }
+.liaison-ok p { margin: 0; font: 500 12.5px/1.5 var(--font); color: var(--t2); }
 
 /* Bloc « charge d'abord la liste » */
 .vide-box { text-align: center; padding: 30px 18px; border: 1.5px dashed #D2C9B8; border-radius: 16px; background: #FBF9F4; margin-top: 8px; }
