@@ -173,6 +173,17 @@
     ok(!Core.listeAPrendre('2026-11-29 19:00:00', null), 'liste du PC sans date : on garde la nôtre');
     ok(Core.listeAPrendre('2026-09-30 23:59:59', '2026-10-01 00:00:00'), 'changement de mois : l’ordre des dates tient');
 
+    // --- Défaut vu sur le vrai téléphone (29-11-26) : une liste rangée par
+    // une version plus ancienne (sans les listes du PC) doit être RELUE
+    // même si elle porte la même heure — sinon aucun montant ne s'affiche.
+    const gardeeParV7 = { genere_le: '2026-11-29 20:26:43', cibles: [] };
+    const recueComplete = { genere_le: '2026-11-29 20:26:43', cibles: [], integrees: [], rejetees: [] };
+    ok(Core.listeARemplacer(gardeeParV7, recueComplete), 'même heure, mais la liste gardée a perdu des champs : on la relit');
+    ok(!Core.listeARemplacer(recueComplete, recueComplete), 'même heure, liste complète des deux côtés : rien à relire');
+    ok(Core.listeARemplacer(recueComplete, Object.assign({}, recueComplete, { genere_le: '2026-11-29 21:00:00' })), 'heure différente : on la prend');
+    ok(Core.listeARemplacer(null, recueComplete), 'aucune liste gardée : on la prend');
+    ok(!Core.listeARemplacer(gardeeParV7, { genere_le: '2026-11-29 20:26:43', cibles: [] }), 'PC ancien (sans listes), même heure : rien à relire');
+
     // --- Lot v3 : les retraits (29-11-26) -------------------------------
     const sansRetrait = Core.buildLot(saisies, notes, 'L', '2026-11-29 10:00:00', []);
     eq(sansRetrait.version, 2, 'sans retrait, le lot reste en v2 (lisible par tout PC à jour)');

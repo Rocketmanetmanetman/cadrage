@@ -213,6 +213,20 @@ window.Core = (function () {
     return String(genereLeRecu) !== String(genereLeLocal);
   }
 
+  // La liste reçue doit-elle remplacer celle qu'on garde ? Oui si elle est
+  // différente (ci-dessus) — ET AUSSI si c'est la même, mais qu'une version
+  // plus ancienne de l'appli l'a rangée en laissant tomber une partie.
+  // ⚠️ Défaut vu sur le vrai téléphone le 29-11-26 : la v7 avait reçu la
+  // liste du PC (avec les montants) sans savoir garder les listes
+  // « intégrées / rejetées » ; la v8, voyant la même heure, ne la relisait
+  // pas — et n'affichait donc aucun montant.
+  function listeARemplacer(actuelle, recue) {
+    if (!recue) return false;
+    if (!actuelle) return true;
+    if (listeAPrendre(actuelle.genere_le, recue.genere_le)) return true;
+    return !Array.isArray(actuelle.integrees) && Array.isArray(recue.integrees);
+  }
+
   // --- Ce qu'il reste dans chaque enveloppe (D2, 29-11-26) ---
   // Montant du PC (`restant_cents`, le chiffre de la carte du Tableau de
   // bord) MOINS les saisies du téléphone qui visent cette enveloppe et que
@@ -280,7 +294,7 @@ window.Core = (function () {
     parseCents, euros, uuid,
     lotFilename, buildLot, lotJson,
     parseReferentiel, ciblesPourType, cibleDefaut, especesPossible,
-    parseCodeLiaison, listeAPrendre,
+    parseCodeLiaison, listeAPrendre, listeARemplacer,
     restantsAffiches, etatLigne, modifiable, libellesHabituels,
   };
 })();

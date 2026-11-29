@@ -713,7 +713,7 @@
     const r = Core.parseReferentiel(rep.contenu || '');
     if (!r.ok) throw new ErreurRelais(r.erreur);
     const actuelle = S.refEnAttente || S.ref;
-    if (!Core.listeAPrendre(actuelle && actuelle.genere_le, r.genere_le)) return 'inchangee';
+    if (!Core.listeARemplacer(actuelle, r)) return 'inchangee';
     await Store.enregistrerReferentiel(r.cibles, r.genere_le, r.integrees, r.rejetees);
     S.refEnAttente = { cibles: r.cibles, genere_le: r.genere_le, integrees: r.integrees, rejetees: r.rejetees };
     return 'nouvelle';
