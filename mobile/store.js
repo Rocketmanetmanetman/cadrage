@@ -147,6 +147,26 @@ window.Store = (function () {
     return { saisies: saisies.filter(vivant).sort(tri), notes: notes.filter(vivant).sort(tri) };
   }
 
+  // Tout l'historique en une lecture (29-11-26) : les lignes, ce qui est
+  // parti, et ce qui est mort (annulé / remplacé).
+  async function historique() {
+    const [saisies, notes, envoyes, statuts] = await Promise.all(
+      [listerSaisies(), listerNotes(), uuidsEnvoyes(), listerStatuts()]);
+    const tri = (a, b) => (a.seq || 0) - (b.seq || 0);
+    return { saisies: saisies.sort(tri), notes: notes.sort(tri), envoyes, statuts, morts: new Set(statuts.map((s) => s.uuid)) };
+  }
+
+  // Les RETRAITS à faire voyager jusqu'au PC (lot v3, 29-11-26) : une ligne
+  // annulée ou remplacée ALORS QU'ELLE ÉTAIT DÉJÀ PARTIE. Celle corrigée
+  // avant l'envoi n'est jamais partie : le PC n'a rien à oublier. Un retrait
+  // envoyé est marqué au magasin `envois` sous la clé « retrait:<uuid> »
+  // (append-only, comme le reste). « Tout renvoyer » les renvoie tous.
+  async function retraitsAEnvoyer(source) {
+    const [envoyes, statuts] = await Promise.all([uuidsEnvoyes(), listerStatuts()]);
+    return statuts.filter((s) => envoyes.has(s.uuid)
+      && (source === 'tout' || !envoyes.has('retrait:' + s.uuid)));
+  }
+
   // Marque une ligne remplacée par une version corrigée (ou annulée, sans
   // remplaçante). Écriture APPEND-ONLY : la ligne d'origine reste intacte.
   async function marquerStatut(uuid, statut, par) {
@@ -163,9 +183,15 @@ window.Store = (function () {
   }
 
   // --- Référentiel des cibles (mémorisé pour survivre à la fermeture) ---
-  async function enregistrerReferentiel(cibles, genereLe) {
+  // `integrees` / `rejetees` (29-11-26) : ce que le PC a déjà traité — null
+  // si la liste vient d'un PC qui ne les publie pas encore.
+  async function enregistrerReferentiel(cibles, genereLe, integrees, rejetees) {
     await tx('meta', 'readwrite', (t) =>
-      t.objectStore('meta').put({ cle: 'referentiel', cibles, genere_le: genereLe, charge_le: Core.horodatage() }));
+      t.objectStore('meta').put({
+        cle: 'referentiel', cibles, genere_le: genereLe, charge_le: Core.horodatage(),
+        integrees: Array.isArray(integrees) ? integrees : null,
+        rejetees: Array.isArray(rejetees) ? rejetees : null,
+      }));
   }
   function lireReferentiel() {
     return ouvrir().then((db) => new Promise((resolve) => {
@@ -217,7 +243,7 @@ window.Store = (function () {
     ajouterSaisie, ajouterNote,
     listerSaisies, listerNotes, enAttente, tout,
     listerStatuts, marquerStatut, uuidsEnvoyes,
-    marquerEnvoyes,
+    marquerEnvoyes, historique, retraitsAEnvoyer,
     enregistrerReferentiel, lireReferentiel,
     lireMeta, ecrireMeta, effacerMeta,
     prochaineSeq,

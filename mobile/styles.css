@@ -73,6 +73,30 @@ input, textarea { font-family: inherit; -webkit-user-select: text; user-select: 
 .chip .sous { font: 500 8.5px/1 var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .sep { flex: none; width: 1px; align-self: stretch; background: #E3DBCD; margin: 6px 2px; }
 
+/* Grille de toutes les cibles (D4, 29-11-26) — remplace la rangée qui
+   défilait. Tuiles COMPACTES (icône + nom, puis ce qu'il reste) : 7
+   enveloppes tiennent sur deux lignes, et le bouton Enregistrer ne descend
+   que de quelques pixels. Pas de couleur d'alerte sur un montant négatif. */
+.cible-cap .info { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--t3); }
+.grille { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+.tuile { min-width: 0; padding: 7px 5px 6px; border-radius: 13px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--b2); display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center; }
+.tuile.proj { box-shadow: inset 0 0 0 1px #D3C9B9; }
+.tuile.on { box-shadow: inset 0 0 0 1.5px var(--cmain, var(--ink)); background: var(--cbg, var(--surface)); }
+.tuile .haut { display: flex; align-items: center; justify-content: center; gap: 4px; max-width: 100%; min-width: 0; }
+.tuile .ic { flex: none; display: flex; color: var(--cmain, var(--t2)); }
+.tuile .ic svg { width: 14px; height: 14px; }
+.tuile .nom { font: 600 11.5px/1.2 var(--font); color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tuile .mt { font: 600 11.5px/1.2 var(--font); color: var(--t2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tuile.on .mt { color: var(--ink); }
+.tuile .sous { font: 500 8.5px/1.4 var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.sep-grille { grid-column: 1 / -1; height: 1px; background: #E3DBCD; margin: 1px 0; }
+
+/* Libellés habituels (D3) : une seule ligne, qui défile si besoin. */
+.sugg { display: flex; gap: 6px; overflow-x: auto; margin-top: 7px; scrollbar-width: none; }
+.sugg::-webkit-scrollbar { display: none; }
+.sugg-b { flex: none; padding: 6px 11px; border-radius: 999px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--b3); font: 500 12.5px/1.2 var(--font); color: var(--t2); white-space: nowrap; }
+.sugg-b.on { background: var(--ink); color: var(--canvas); box-shadow: none; }
+
 /* Date + libellé */
 .champ { margin-top: 14px; }
 .date-row { display: flex; align-items: center; gap: 10px; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--b2); border-radius: 13px; padding: 12px 15px; }
@@ -220,7 +244,24 @@ textarea.txt { min-height: 120px; resize: none; }
 .att-pastille { flex: none; font: 600 10.5px/1 var(--font); padding: 5px 9px; border-radius: 999px; background: var(--b1); color: var(--t2); }
 .att-cible { flex: 1; min-width: 0; font: 600 14px/1.2 var(--font); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .att-montant { flex: none; font: 700 15px/1 var(--font); color: var(--ink); font-variant-numeric: tabular-nums; }
-.att-bas { margin-top: 5px; font: 500 11.5px/1.4 var(--font); color: var(--muted); }
+.att-bas { margin-top: 5px; font: 500 11.5px/1.4 var(--font); color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+/* État de chaque ligne (29-11-26) : rien ne reste en retard sans se voir. */
+.att-etat { flex: none; font: 600 10.5px/1.4 var(--font); }
+.att-etat.e-attente { color: var(--orange-ink); }
+.att-etat.e-partie, .att-etat.e-inconnu { color: var(--bleu-ink); }
+.att-etat.e-validee { color: var(--green-ink); }
+.att-etat.e-rejetee { color: var(--red-ink); }
 .att-actions { display: flex; gap: 6px; margin-top: 8px; }
 .att-actions .lien { flex: 1; padding: 9px 8px; border: 1px solid var(--b2); border-radius: 10px; text-decoration: none; }
 .att-actions .lien.danger { color: #A02E24; }
+
+/* RESSERRAGE (29-11-26) : la grille et les libelles ajoutent de la
+   hauteur ; ces marges un peu plus courtes en rendent une partie, pour que
+   le bouton Enregistrer descende le moins possible sur l A33. Le pave de
+   chiffres lui-meme n est PAS touche. Place EN FIN DE FICHIER : plus haut,
+   les regles d origine l ecraseraient. Pour annuler : supprimer ce bloc. */
+.montant-cap { margin: 12px 0 5px; }
+.aide { margin: 7px 0 2px; }
+.cible-cap { margin: 11px 0 7px; }
+.champ { margin-top: 10px; }
+.pave { margin-top: 11px; }

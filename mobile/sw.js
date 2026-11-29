@@ -6,7 +6,7 @@
 // À chaque publication d'une nouvelle version, INCRÉMENTER CACHE_VERSION :
 // le téléphone récupère alors la nouvelle version à la prochaine ouverture
 // en ligne, et l'ancien cache est supprimé.
-const CACHE_VERSION = 'budget-mobile-v7'; // v7 : liaison avec le PC, envoi et liste automatiques (29-11-26)
+const CACHE_VERSION = 'budget-mobile-v8'; // v8 : montants, grille, libellés, corriger après envoi (29-11-26)
 const FICHIERS = [
   './',
   './index.html',

@@ -166,9 +166,91 @@
     ok(Core.listeAPrendre(null, '2026-11-29 10:59:22'), 'téléphone sans liste : on prend celle du PC');
     ok(Core.listeAPrendre('2026-11-29 10:59:22', '2026-11-29 19:00:00'), 'liste du PC plus récente : on la prend');
     ok(!Core.listeAPrendre('2026-11-29 19:00:00', '2026-11-29 19:00:00'), 'même liste : on ne redessine pas');
-    ok(!Core.listeAPrendre('2026-11-29 19:00:00', '2026-11-29 10:59:22'), 'liste du PC plus ancienne : on garde la nôtre');
+    // ⚠️ RÈGLE CHANGÉE le 29-11-26 : « différente », plus « plus récente ».
+    // Au passage à l'heure d'hiver, une liste écrite à 02:10 suit une liste
+    // de 02:55 : la règle d'avant l'aurait refusée une heure durant.
+    ok(Core.listeAPrendre('2026-10-25 02:55:00', '2026-10-25 02:10:00'), 'liste DIFFÉRENTE, même « plus ancienne » (changement d’heure) : on la prend');
     ok(!Core.listeAPrendre('2026-11-29 19:00:00', null), 'liste du PC sans date : on garde la nôtre');
     ok(Core.listeAPrendre('2026-09-30 23:59:59', '2026-10-01 00:00:00'), 'changement de mois : l’ordre des dates tient');
+
+    // --- Lot v3 : les retraits (29-11-26) -------------------------------
+    const sansRetrait = Core.buildLot(saisies, notes, 'L', '2026-11-29 10:00:00', []);
+    eq(sansRetrait.version, 2, 'sans retrait, le lot reste en v2 (lisible par tout PC à jour)');
+    ok(!('retraits' in sansRetrait), 'et ne porte aucun champ « retraits »');
+    const avecRetrait = Core.buildLot([], [], 'L', '2026-11-29 10:00:00',
+      [{ uuid: 'X', statut: 'remplacee', par: 'X2', le: '2026-11-29 09:00:00', autre: 'interne' }, { uuid: 'Y', statut: 'annulee', par: null, le: '2026-11-29 09:01:00' }]);
+    eq(avecRetrait.version, 3, 'avec un retrait, le lot passe en v3 (un vieux PC le refuse proprement)');
+    eq(JSON.stringify(avecRetrait.retraits), JSON.stringify([
+      { uuid: 'X', statut: 'remplacee', par: 'X2', le: '2026-11-29 09:00:00' },
+      { uuid: 'Y', statut: 'annulee', par: null, le: '2026-11-29 09:01:00' },
+    ]), 'chaque retrait porte exactement uuid, statut, par, le — rien d’interne ne fuit');
+
+    // --- Les listes du PC dans le référentiel ---------------------------
+    const refPc = Core.parseReferentiel(JSON.stringify({ format: 'cadrage-cibles', version: 1, genere_le: '2026-11-29 20:26:43',
+      cibles: [
+        { cle: 'env:1', nom: 'Courses', genre: 'enveloppe', pour_depense: true, pour_avance: true, restant_cents: 25000 },
+        { cle: 'env:2', nom: 'Dispo', genre: 'enveloppe', pour_depense: true, pour_avance: true, restant_cents: -500 },
+        { cle: 'proj:4', nom: 'Vacances', genre: 'projet', pour_depense: true, pour_avance: false },
+      ],
+      integrees: ['I1'], rejetees: ['R1'] }));
+    ok(refPc.ok && refPc.integrees.length === 1 && refPc.rejetees.length === 1, 'les listes « intégrées » et « rejetées » du PC sont lues');
+    eq(refOk.integrees, null, 'liste d’un PC ancien : pas de listes (null), jamais un tableau vide inventé');
+
+    // --- Ce qu'il reste dans chaque enveloppe (D2) ----------------------
+    const sTel = [
+      { uuid: 'I1', cible: 'env:1', montant_cents: 1000 }, // déjà intégrée : déjà dans le montant du PC
+      { uuid: 'R1', cible: 'env:1', montant_cents: 700 },  // rejetée : ne compte pas
+      { uuid: 'P1', cible: 'env:1', montant_cents: 1250 }, // partie, pas validée
+      { uuid: 'P2', cible: 'env:1', montant_cents: 300 },  // pas encore partie
+      { uuid: 'P3', cible: 'env:2', montant_cents: 200 },
+    ];
+    const rest = Core.restantsAffiches(refPc, sTel);
+    eq(rest.montants['env:1'], 25000 - 1250 - 300, 'Courses = montant du PC − les saisies pas encore validées (parties ou non)');
+    eq(rest.montants['env:2'], -500 - 200, 'un montant négatif est montré tel quel');
+    eq(rest.montants['proj:4'], null, 'un projet sans montant : rien d’affiché');
+    eq(rest.nonValidees, 3, '« dont 3 dépenses pas encore validées »');
+    eq(Core.restantsAffiches(refPc, sTel.filter((s) => s.uuid !== 'P1')).montants['env:1'], 25000 - 300,
+      'une saisie annulée sur le téléphone (absente des vivantes) ne compte plus');
+    // Après la revue : le PC a intégré P1, P2 et P3 et ses montants les portent.
+    const apresRevue = Object.assign({}, refPc, {
+      cibles: [{ cle: 'env:1', restant_cents: 25000 - 1250 - 300 }, { cle: 'env:2', restant_cents: -700 }],
+      integrees: ['I1', 'P1', 'P2', 'P3'],
+    });
+    const rest2 = Core.restantsAffiches(apresRevue, sTel);
+    ok(rest2.montants['env:1'] === 25000 - 1250 - 300 && rest2.montants['env:2'] === -700 && rest2.nonValidees === 0,
+      'après la revue : le même chiffre que le PC, au centime, et plus rien « pas encore validé »');
+    eq(Core.restantsAffiches(refOk, sTel).montants['env:1'], null, 'PC ancien (sans listes) : aucun montant inventé');
+
+    // --- État de chaque ligne et règle « modifiable » (1-A) -------------
+    const env = new Set(['I1', 'R1', 'P1']);
+    eq(Core.etatLigne('P2', env, refPc), 'attente', 'pas partie → en attente');
+    eq(Core.etatLigne('P1', env, refPc), 'partie', 'partie, pas validée');
+    eq(Core.etatLigne('I1', env, refPc), 'validee', 'intégrée au PC → validée');
+    eq(Core.etatLigne('R1', env, refPc), 'rejetee', 'rejetée au PC');
+    eq(Core.etatLigne('P1', env, refOk), 'inconnu', 'partie, PC ancien sans listes → inconnu');
+    ok(Core.modifiable('attente') && Core.modifiable('partie'), 'modifiable tant que le PC ne l’a ni intégrée ni rejetée');
+    ok(!Core.modifiable('validee') && !Core.modifiable('rejetee') && !Core.modifiable('inconnu'),
+      'plus modifiable une fois traitée — ni partie sans que le PC publie ses listes');
+
+    // --- Libellés habituels (D3) ----------------------------------------
+    const hl = [
+      { cible: 'env:1', libelle: 'Boulangerie', seq: 1 },
+      { cible: 'env:1', libelle: 'boulangerie ', seq: 5 },
+      { cible: 'env:1', libelle: 'Marché', seq: 2 },
+      { cible: 'env:1', libelle: 'Pharmacie', seq: 9 },
+      { cible: 'env:1', libelle: 'Marché', seq: 3 },
+      { cible: 'env:1', libelle: 'BOULANGERIE', seq: 7 },
+      { cible: 'env:2', libelle: 'Cinéma', seq: 8 },
+      { cible: 'env:1', libelle: '', seq: 10 },
+      { cible: 'env:1', libelle: null, seq: 11 },
+    ];
+    eq(Core.libellesHabituels(hl, 'env:1').join('|'), 'BOULANGERIE|Marché|Pharmacie',
+      'les plus fréquents d’abord, sans tenir compte des majuscules (graphie la plus récente), puis les plus récents');
+    ok(!Core.libellesHabituels(hl, 'env:1').includes('Cinéma'), 'seulement ceux de la cible choisie');
+    const beaucoup = Array.from({ length: 9 }, (_, i) => ({ cible: 'env:1', libelle: 'L' + i, seq: i }));
+    eq(Core.libellesHabituels(beaucoup, 'env:1').length, 6, 'six au plus');
+    eq(Core.libellesHabituels(beaucoup, 'env:1')[0], 'L8', 'à fréquence égale, le plus récent d’abord');
+    eq(Core.libellesHabituels([], 'env:1').length, 0, 'aucun historique : aucune proposition');
 
     // --- Bilan ---
     const bilan = document.getElementById('bilan');

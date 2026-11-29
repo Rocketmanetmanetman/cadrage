@@ -44,7 +44,11 @@
     // prochaine validation viendra REMPLACER (elle ne sera jamais réécrite).
     remplace: null,
     // Contenu de l'écran « En attente d'envoi » (chargé à son ouverture).
-    attente: { saisies: [], notes: [] },
+    // Historique local (29-11-26) : lignes, envois, statuts — d'où se
+    // calculent les montants, les libellés habituels et l'état de chaque
+    // ligne (écran « Mes saisies »).
+    hist: null,
+    attenteDetail: null,  // { lignes, retraits } en attente d'envoi
     cal: null,            // { annee, mois, pour: 'saisie'|'note' } si calendrier ouvert
     confirm: null,        // données de l'overlay de confirmation
     // Liaison avec le PC par le relais Google (29-11-2026).
@@ -105,10 +109,36 @@
     const att = S.enAttente > 0
       ? `<span class="pill att">${svg('cloudoff')} ${S.enAttente} en attente d’envoi</span>`
       : `<span class="pill ok">${svg('check')} Tout est envoyé</span>`;
-    const cibles = S.ref && S.ref.genere_le
-      ? `<span class="pill date">Cibles à jour du ${Core.dateFr((S.ref.genere_le || '').slice(0, 10))}</span>`
-      : `<span class="pill date">Aucune liste de cibles</span>`;
-    return `<div class="etat">${att}${cibles}</div>`;
+    // « À jour du PC le … » quand la liste porte les montants (PC 0.16.0+),
+    // l'ancienne mention sinon.
+    const g = S.ref && S.ref.genere_le;
+    const cibles = !g ? 'Aucune liste de cibles'
+      : Array.isArray(S.ref.integrees) ? `À jour du PC le ${quand(g)}`
+      : `Cibles à jour du ${Core.dateFr(g.slice(0, 10))}`;
+    return `<div class="etat">${att}<span class="pill date">${cibles}</span></div>`;
+  }
+
+  // --- Montants et libellés (D2, D3 — 29-11-26) -------------------------
+  // Les saisies VIVANTES du téléphone : ni annulées, ni remplacées.
+  function vivantes() {
+    return S.hist ? S.hist.saisies.filter((s) => !S.hist.morts.has(s.uuid)) : [];
+  }
+  function restants() { return Core.restantsAffiches(S.ref, vivantes()); }
+
+  // « dont N dépense(s) pas encore validée(s) au PC » — posé sur la ligne
+  // « Cible », qui existe déjà : aucune hauteur ajoutée à l'écran.
+  function nonValideesInfo() {
+    const n = restants().nonValidees;
+    return n > 0 ? ` <span class="info">· dont ${n} ${n > 1 ? 'dépenses pas encore validées' : 'dépense pas encore validée'} au PC</span>` : '';
+  }
+
+  // Jusqu'à six libellés déjà utilisés pour la cible choisie : un appui
+  // remplit le champ, qui reste modifiable.
+  function suggestionsHtml() {
+    if (!S.cible) return '';
+    const l = Core.libellesHabituels(vivantes(), S.cible, 6);
+    if (!l.length) return '';
+    return `<div class="sugg">${l.map((t) => `<button class="sugg-b ${t === S.libelle.trim() ? 'on' : ''}" data-sugg="${esc(t)}">${esc(t)}</button>`).join('')}</div>`;
   }
 
   function enTete() {
@@ -124,48 +154,69 @@
     </div>`;
   }
 
-  // --- Écran « En attente d'envoi » : corriger avant que ça parte -------
+  // --- Écran « Mes saisies » : l'état de chaque ligne, et corriger -------
   //
-  // ⚠️ ON NE CORRIGE QUE CE QUI N'EST PAS ENCORE PARTI. Une fois envoyée,
-  // une saisie appartient au PC : c'est là qu'elle s'arbitre, à la revue.
+  // ⚠️ RÈGLE DU 29-11-26 (choix 1-A) : une ligne se corrige ou
+  // s'annule ici TANT QUE LE PC NE L'A NI INTÉGRÉE NI REJETÉE — partie ou
+  // pas. Après, elle appartient au PC : c'est là qu'elle se corrige. Le
+  // téléphone le sait par les deux listes que le PC publie. Sans elles (PC
+  // pas à jour), on revient à l'ancienne règle : seulement avant l'envoi.
+  const ETATS = {
+    attente: 'pas encore partie',
+    partie: 'partie · pas encore validée',
+    inconnu: 'partie',
+    validee: 'validée au PC',
+    rejetee: 'rejetée au PC',
+  };
+  function lignesMesSaisies() {
+    const h = S.hist || { saisies: [], notes: [], envoyes: new Set(), morts: new Set() };
+    const tout = [
+      ...h.saisies.map((x) => ({ x, note: false })),
+      ...h.notes.map((x) => ({ x, note: true })),
+    ].filter((l) => !h.morts.has(l.x.uuid))
+      .map((l) => Object.assign(l, { etat: Core.etatLigne(l.x.uuid, h.envoyes, S.ref) }))
+      .sort((a, b) => (b.x.seq || 0) - (a.x.seq || 0));
+    return {
+      ouvertes: tout.filter((l) => !['validee', 'rejetee'].includes(l.etat)),
+      traitees: tout.filter((l) => ['validee', 'rejetee'].includes(l.etat)).slice(0, 10),
+    };
+  }
   function ecranAttente() {
-    const { saisies, notes } = S.attente;
-    const n = saisies.length + notes.length;
-    const ligneSaisie = (x) => {
-      const c = (S.ref && S.ref.cibles.find((k) => k.cle === x.cible)) || null;
+    const { ouvertes, traitees } = lignesMesSaisies();
+    const ligne = ({ x, note, etat }) => {
+      const c = note ? null : (S.ref && S.ref.cibles.find((k) => k.cle === x.cible)) || null;
       const co = coul(c);
+      const peut = Core.modifiable(etat);
       return `<div class="att-ligne">
         <div class="att-haut">
-          <span class="att-pastille" style="background:${co.bg};color:${co.main}">${x.type === 'avance' ? 'avance' : 'dépense'}</span>
-          <span class="att-cible">${esc(x.cible_nom || (c && c.nom) || 'cible inconnue')}</span>
-          <span class="att-montant">${Core.euros(x.montant_cents)}</span>
+          <span class="att-pastille" style="${note ? '' : `background:${co.bg};color:${co.main}`}">${note ? 'note' : x.type === 'avance' ? 'avance' : 'dépense'}</span>
+          <span class="att-cible">${note ? esc(x.texte).slice(0, 60) : esc(x.cible_nom || (c && c.nom) || 'cible inconnue')}</span>
+          ${note ? '' : `<span class="att-montant">${Core.euros(x.montant_cents)}</span>`}
         </div>
         <div class="att-bas">
-          <span>${Core.dateFr(x.date)}${x.libelle ? ` · ${esc(x.libelle)}` : ''}</span>
+          <span>${Core.dateFr(x.date)}${!note && x.libelle ? ` · ${esc(x.libelle)}` : ''}</span>
+          <span class="att-etat e-${etat}">${ETATS[etat]}</span>
         </div>
-        <div class="att-actions">
-          <button class="lien" data-corriger="${esc(x.uuid)}">Modifier</button>
-          <button class="lien danger" data-annuler="${esc(x.uuid)}">Annuler</button>
-        </div>
+        ${peut ? `<div class="att-actions">
+          ${note ? '' : `<button class="lien" data-corriger="${esc(x.uuid)}">Modifier</button>`}
+          <button class="lien danger" ${note ? `data-annuler-note="${esc(x.uuid)}"` : `data-annuler="${esc(x.uuid)}"`}>Annuler</button>
+        </div>` : ''}
       </div>`;
     };
-    const ligneNote = (x) => `<div class="att-ligne">
-        <div class="att-haut"><span class="att-pastille">note</span><span class="att-cible">${esc(x.texte).slice(0, 60)}</span></div>
-        <div class="att-bas"><span>${Core.dateFr(x.date)}</span></div>
-        <div class="att-actions"><button class="lien danger" data-annuler-note="${esc(x.uuid)}">Annuler</button></div>
-      </div>`;
     return `<div class="head">
-        <h1>En attente d’envoi</h1>
+        <h1>Mes saisies</h1>
         <div class="tabs"><button data-mode="saisie" class="on">Retour</button></div>
       </div>
-      ${n === 0 ? `<div class="vide-box">
+      ${ouvertes.length === 0 ? `<div class="vide-box">
         <div class="ic">${svg('check')}</div>
-        <h2>Tout est envoyé</h2>
-        <p>Rien n’attend sur ce téléphone. Une saisie déjà partie se corrige sur le PC, au moment de la revue.</p>
+        <h2>Tout est validé au PC</h2>
+        <p>Rien n’attend sur ce téléphone. Une saisie validée se corrige sur le PC.</p>
       </div>` : `
-      <p class="att-intro">Tu peux corriger ou annuler ce qui n’est pas encore parti. Une correction crée une nouvelle version — rien n’est effacé.</p>
-      ${saisies.map(ligneSaisie).join('')}
-      ${notes.map(ligneNote).join('')}`}
+      <p class="att-intro">Tu peux corriger ou annuler ce que ton PC n’a pas encore validé, même si c’est déjà parti. Une correction crée une nouvelle version — rien n’est effacé.</p>
+      ${ouvertes.map(ligne).join('')}`}
+      ${traitees.length ? `<div class="cible-cap" style="margin-top:18px">Déjà traitées par le PC</div>
+      <p class="att-intro">Elles se corrigent sur le PC.</p>
+      ${traitees.map(ligne).join('')}` : ''}
       <div class="spacer"></div>`;
   }
 
@@ -217,9 +268,8 @@
       </div>
       <div class="aide ${aide[0]}">${esc(aide[1])}</div>
 
-      <div class="cible-cap">Cible</div>
-      <div class="chips">${chipsHtml()}</div>
-
+      <div class="cible-cap">Cible${nonValideesInfo()}</div>
+      <div class="grille">${grilleHtml()}</div>
 
       <div class="champ">
         <div class="date-row" data-act="date-saisie">
@@ -230,6 +280,7 @@
       </div>
       <div class="champ">
         <input class="txt" id="libelle" placeholder="Libellé (un mot) — ex. Boulangerie" value="${esc(S.libelle)}" maxlength="60" autocomplete="off">
+        ${suggestionsHtml()}
       </div>
 
       <div class="spacer"></div>
@@ -278,22 +329,30 @@
     return { main: `var(${v[0]})`, bg: `var(${v[1]})` };
   }
 
-  function chipsHtml() {
+  // D4 (29-11-26) — TOUTES LES CIBLES VISIBLES D'UN COUP, en grille, au lieu
+  // de la rangée qui défilait. Tuiles compactes (icône + nom, puis ce qu'il
+  // reste) : l'accès au bouton Enregistrer ne doit pas se dégrader. La cible
+  // par défaut reste en tête et cochée d'office (`ciblesPourType`), les
+  // projets après leur séparateur. Un montant négatif s'affiche tel quel,
+  // sans alerte.
+  function grilleHtml() {
     const cibles = ciblesVisibles();
-    if (!cibles.length) return `<div style="color:var(--muted);font:500 13px/1.4 var(--font);padding:8px 2px">Aucune cible pour ce type.</div>`;
+    if (!cibles.length) return `<div style="grid-column:1/-1;color:var(--muted);font:500 13px/1.4 var(--font);padding:8px 2px">Aucune cible pour ce type.</div>`;
+    const { montants } = restants();
     let out = '';
     let sepPose = false;
     for (const c of cibles) {
       // Séparateur avant le premier projet (§5.11 : projets à part).
-      if (!sepPose && c.genre === 'projet') { out += '<div class="sep"></div>'; sepPose = true; }
+      if (!sepPose && c.genre === 'projet') { out += '<div class="sep-grille"></div>'; sepPose = true; }
       const on = S.cible === c.cle;
       const co = coul(c);
-      const sous = c.genre === 'projet' ? 'projet' : (c.genre === 'pot' ? 'pot' : '');
-      out += `<button class="chip ${c.genre === 'projet' ? 'proj' : ''} ${on ? 'on' : ''}" data-cible="${esc(c.cle)}"
+      const m = montants[c.cle];
+      const bas = m != null ? `<span class="mt">${esc(Core.euros(m))}</span>`
+        : c.genre === 'projet' ? '<span class="sous">projet</span>' : '';
+      out += `<button class="tuile ${c.genre === 'projet' ? 'proj' : ''} ${on ? 'on' : ''}" data-cible="${esc(c.cle)}"
         style="--cmain:${co.main};--cbg:${co.bg}">
-        <span class="ic">${svgCible(c)}</span>
-        <span class="nom">${esc(c.nom)}</span>
-        ${sous ? `<span class="sous">${sous}</span>` : ''}
+        <span class="haut"><span class="ic">${svgCible(c)}</span><span class="nom">${esc(c.nom)}</span></span>
+        ${bas}
       </button>`;
     }
     return out;
@@ -393,15 +452,21 @@
       cree_le: Core.horodatage(),
       seq: await Store.prochaineSeq(),
     };
-    // ⚠️ CORRIGER = UNE LIGNE NEUVE, JAMAIS UNE RÉÉCRITURE. On revérifie
-    // ici que l'ancienne n'est pas partie entre-temps : si elle l'est, on
-    // ne la marque pas remplacée — le PC a les deux, il les arbitre à la
-    // revue, et on le dit au lieu de mentir.
-    let partieEntreTemps = false;
+    // ⚠️ CORRIGER = UNE LIGNE NEUVE, JAMAIS UNE RÉÉCRITURE. L'ancienne reçoit
+    // le statut « remplacée » ; si elle était déjà partie, ce statut voyage
+    // jusqu'au PC (lot v3) pour qu'il ne la propose plus. On revérifie ici
+    // que le PC ne l'a pas validée entre-temps : si oui, on n'écrit RIEN —
+    // elle se corrige sur le PC, et on le dit au lieu de mentir.
     if (S.remplace) {
-      const envoyes = await Store.uuidsEnvoyes();
-      if (envoyes.has(S.remplace)) partieEntreTemps = true;
-      else await Store.marquerStatut(S.remplace, 'remplacee', saisie.uuid);
+      const etat = Core.etatLigne(S.remplace, await Store.uuidsEnvoyes(), S.ref);
+      if (!Core.modifiable(etat)) {
+        S.remplace = null;
+        annulerSaisie();
+        modale('Déjà traitée par ton PC',
+          'Cette saisie vient d’être validée (ou rejetée) sur ton PC : elle se corrige maintenant sur le PC. Rien n’a été modifié ici.', 'D’accord');
+        return;
+      }
+      await Store.marquerStatut(S.remplace, 'remplacee', saisie.uuid);
     }
     await Store.ajouterSaisie(saisie);
     S.confirm = { type: S.type, cents, nom: sel.nom, coul: coul(sel) };
@@ -410,11 +475,6 @@
     S.remplace = null;
     poserCibleDefaut();
     await majEnAttente();
-    if (partieEntreTemps) {
-      S.confirm = null;
-      modale('Corrigée, mais l’ancienne est déjà partie',
-        'Ta correction est enregistrée. L’ancienne version avait été envoyée juste avant : ton PC te montrera les deux à la revue — garde celle qui est juste.', 'D’accord');
-    }
     render();
     envoiSilencieux();          // tentative d'envoi auto (voir plus bas)
     clearTimeout(enregistrer._t);
@@ -457,13 +517,19 @@
   // Web Share bloque le .json sur Chrome : on télécharge le fichier de lot,
   // à charge pour l'utilisateur de le déposer dans son dossier Drive via
   // l'appli Google Drive. La 9c rendra cet envoi silencieux automatique.
+  // 29-11-26 : le lot porte aussi les RETRAITS (lignes déjà parties puis
+  // annulées ou corrigées ici) — il passe alors en version 3. Un retrait
+  // parti est marqué « retrait:<uuid> » au magasin `envois`.
   async function fabriquerLot(source) {
-    const { saisies, notes } = source === 'tout' ? await Store.tout() : await Store.enAttente();
-    if (!saisies.length && !notes.length) return null;
+    const [{ saisies, notes }, retraits] = await Promise.all([
+      source === 'tout' ? Store.tout() : Store.enAttente(),
+      Store.retraitsAEnvoyer(source),
+    ]);
+    if (!saisies.length && !notes.length && !retraits.length) return null;
     const lotUuid = Core.uuid();
-    const lot = Core.buildLot(saisies, notes, lotUuid);
+    const lot = Core.buildLot(saisies, notes, lotUuid, undefined, retraits);
     const nom = Core.lotFilename(lotUuid);
-    const uuids = [...saisies.map((s) => s.uuid), ...notes.map((n) => n.uuid)];
+    const uuids = [...saisies.map((s) => s.uuid), ...notes.map((n) => n.uuid), ...retraits.map((r) => 'retrait:' + r.uuid)];
     return { lot, nom, uuids, lotUuid };
   }
 
@@ -479,8 +545,14 @@
     const n = S.enAttente;
     const l = S.liaison;
     const e = S.echange || {};
+    // Une annulation d'une ligne déjà partie attend elle aussi son envoi :
+    // elle est comptée, et nommée pour ce qu'elle est.
+    const d = S.attenteDetail || { lignes: n, retraits: 0 };
     let etat = n > 0
-      ? `<b>${n}</b> ${n > 1 ? 'saisies en attente d’envoi' : 'saisie en attente d’envoi'}`
+      ? [
+        d.lignes ? `<b>${d.lignes}</b> ${d.lignes > 1 ? 'saisies' : 'saisie'}` : null,
+        d.retraits ? `<b>${d.retraits}</b> ${d.retraits > 1 ? 'annulations' : 'annulation'}` : null,
+      ].filter(Boolean).join(' et ') + ' en attente d’envoi'
       : 'Tout est envoyé.';
     if (l) {
       if (n > 0) {
@@ -496,7 +568,7 @@
       <div class="titre">Envoi vers le PC</div>
       <div class="etat">${etat}</div>
       <button class="btn2 envoi" data-act="envoyer" ${S.envoiManuel ? 'disabled' : ''}>${svg('send')} ${n > 0 ? `${libEnvoi} (${n})` : libEnvoi}</button>
-      ${n > 0 ? `<button class="lien" data-act="voir-attente">Voir et corriger ce qui n’est pas parti</button>` : ''}
+      <button class="lien" data-act="voir-attente">Mes saisies : leur état, et corriger</button>
       ${avecLiens ? `<button class="lien" data-act="charger">Mettre à jour la liste des cibles</button>
       <button class="lien" data-act="renvoyer">Tout renvoyer (après une restauration du PC)</button>
       <button class="lien" data-act="liaison">${l ? 'Liaison avec le PC : active' : 'Lier ce téléphone au PC'}</button>` : ''}
@@ -642,8 +714,8 @@
     if (!r.ok) throw new ErreurRelais(r.erreur);
     const actuelle = S.refEnAttente || S.ref;
     if (!Core.listeAPrendre(actuelle && actuelle.genere_le, r.genere_le)) return 'inchangee';
-    await Store.enregistrerReferentiel(r.cibles, r.genere_le);
-    S.refEnAttente = { cibles: r.cibles, genere_le: r.genere_le };
+    await Store.enregistrerReferentiel(r.cibles, r.genere_le, r.integrees, r.rejetees);
+    S.refEnAttente = { cibles: r.cibles, genere_le: r.genere_le, integrees: r.integrees, rejetees: r.rejetees };
     return 'nouvelle';
   }
 
@@ -682,7 +754,7 @@
   }
   async function rafraichir() {
     if (!ecranOccupe()) {
-      if (S.mode === 'attente') S.attente = await Store.enAttente();
+      if (S.mode === 'attente') await majEnAttente();
       render();
       return;
     }
@@ -845,10 +917,16 @@
     go.toggleAttribute('disabled', !arme);
   }
 
+  // Compteurs d'envoi + historique (montants, libellés, états) : relus
+  // après chaque geste qui écrit sur le téléphone.
   async function majEnAttente() {
-    const { saisies, notes } = await Store.enAttente();
-    S.enAttente = saisies.length + notes.length;
+    const [{ saisies, notes }, retraits, hist] = await Promise.all([
+      Store.enAttente(), Store.retraitsAEnvoyer('attente'), Store.historique(),
+    ]);
+    S.attenteDetail = { lignes: saisies.length + notes.length, retraits: retraits.length };
+    S.enAttente = saisies.length + notes.length + retraits.length;
     S.toutEnvoye = S.enAttente === 0;
+    S.hist = hist;
   }
 
   // --- Chargement du référentiel (sélecteur de fichier) ---
@@ -863,8 +941,8 @@
     catch { modale('Lecture impossible', 'Le fichier n’a pas pu être lu. Réessaie.', 'D’accord'); return; }
     const r = Core.parseReferentiel(texte);
     if (!r.ok) { modale('Liste non chargée', esc(r.erreur), 'D’accord'); return; }
-    await Store.enregistrerReferentiel(r.cibles, r.genere_le);
-    S.ref = { cibles: r.cibles, genere_le: r.genere_le };
+    await Store.enregistrerReferentiel(r.cibles, r.genere_le, r.integrees, r.rejetees);
+    S.ref = { cibles: r.cibles, genere_le: r.genere_le, integrees: r.integrees, rejetees: r.rejetees };
     // Si la cible sélectionnée n'existe plus, on la désélectionne.
     if (S.cible && !r.cibles.find((c) => c.cle === S.cible)) S.cible = null;
     poserCibleDefaut();
@@ -963,18 +1041,24 @@
   // --- Corriger / annuler ce qui n'est pas encore parti ----------------
 
   async function ouvrirAttente() {
-    S.attente = await Store.enAttente();
+    await majEnAttente();
     S.mode = 'attente';
     render();
   }
 
+  // La ligne `uuid` se corrige-t-elle encore ici ? (règle 1-A, 29-11-26)
+  async function encoreModifiable(uuid) {
+    return Core.modifiable(Core.etatLigne(uuid, await Store.uuidsEnvoyes(), S.ref));
+  }
+  const DEJA_TRAITEE = 'Ton PC l’a déjà validée (ou rejetée) : elle se corrige maintenant sur le PC.';
+
   // Modifier = recharger la saisie dans l'écran de saisie et retenir
   // l'UUID à remplacer. Rien n'est écrit tant que tu ne valides pas.
   async function corriger(uuid) {
-    const { saisies } = await Store.enAttente();
-    const x = saisies.find((y) => y.uuid === uuid);
-    if (!x) { // partie entre-temps : on ne la corrige plus
-      modale('Déjà envoyée', 'Cette saisie vient de partir vers le PC. Corrige-la sur le PC, au moment de la revue.', 'D’accord');
+    await majEnAttente();
+    const x = vivantes().find((y) => y.uuid === uuid);
+    if (!x || !(await encoreModifiable(uuid))) { // traitée entre-temps
+      modale('Déjà traitée par ton PC', DEJA_TRAITEE, 'D’accord');
       await ouvrirAttente();
       return;
     }
@@ -988,12 +1072,15 @@
     render();
   }
 
-  function confirmerAnnulation(uuid, estNote) {
+  async function confirmerAnnulation(uuid, estNote) {
+    const partie = (await Store.uuidsEnvoyes()).has(uuid);
     const o = document.createElement('div');
     o.className = 'overlay';
     o.innerHTML = `<div class="modal">
       <h3>Annuler cette ${estNote ? 'note' : 'saisie'} ?</h3>
-      <p>Elle ne partira jamais vers le PC. Elle reste inscrite dans l’historique de ce téléphone — rien n’est effacé — mais elle est écartée de tous les envois.</p>
+      <p>${partie
+        ? 'Elle est déjà partie : l’annulation la suit, et ton PC ne te la proposera plus à la revue.'
+        : 'Elle ne partira jamais vers le PC.'} Elle reste inscrite dans l’historique de ce téléphone — rien n’est effacé.</p>
       <div class="foot">
         <button class="sec" data-non>Garder</button>
         <button class="prim" data-oui>Annuler la ${estNote ? 'note' : 'saisie'}</button>
@@ -1003,9 +1090,16 @@
       if (e.target === o || e.target.closest('[data-non]')) { o.remove(); return; }
       if (e.target.closest('[data-oui]')) {
         o.remove();
+        // Revérifié au dernier moment : le PC a pu la valider entre-temps.
+        if (!(await encoreModifiable(uuid))) {
+          modale('Déjà traitée par ton PC', DEJA_TRAITEE + ' Rien n’a été annulé ici.', 'D’accord');
+          await ouvrirAttente();
+          return;
+        }
         await Store.marquerStatut(uuid, 'annulee', null);
         await majEnAttente();
         await ouvrirAttente();
+        envoiSilencieux(); // si elle était partie, l'annulation part à son tour
       }
     });
     root().appendChild(o);
@@ -1030,6 +1124,8 @@
       render();
     });
     r.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => tapDigit(b.dataset.d));
+    // Libellé habituel : un appui remplit le champ (qui reste modifiable).
+    r.querySelectorAll('[data-sugg]').forEach((b) => b.onclick = () => { S.libelle = b.dataset.sugg; render(); });
     const lib = r.querySelector('#libelle');
     if (lib) lib.oninput = () => { S.libelle = lib.value; };
     const nt = r.querySelector('#note-txt');
@@ -1080,13 +1176,14 @@
   // ce qui part ET rassure sur l'erreur qu'il a faite : envoyer deux fois ne
   // crée aucun doublon (le PC dédoublonne par UUID — contrat 9a).
   async function confirmerEnvoi() {
-    const { saisies, notes } = await Store.enAttente();
-    const n = saisies.length + notes.length;
+    const [{ saisies, notes }, retraits] = await Promise.all([Store.enAttente(), Store.retraitsAEnvoyer('attente')]);
+    const n = saisies.length + notes.length + retraits.length;
     if (n === 0) { // rien à envoyer : message direct, pas de confirmation
       modale('Rien à envoyer', 'Toutes tes saisies sont déjà envoyées.', 'D’accord');
       return;
     }
     const detail = [
+      retraits.length ? `<b>${retraits.length}</b> ${retraits.length > 1 ? 'annulations' : 'annulation'}` : null,
       saisies.length ? `<b>${saisies.length}</b> ${saisies.length > 1 ? 'saisies' : 'saisie'}` : null,
       notes.length ? `<b>${notes.length}</b> ${notes.length > 1 ? 'notes' : 'note'}` : null,
     ].filter(Boolean).join(' et ');
@@ -1142,7 +1239,9 @@
     document.addEventListener('pointerdown', un);
     try {
       const ref = await Store.lireReferentiel();
-      if (ref && ref.cibles) S.ref = { cibles: ref.cibles, genere_le: ref.genere_le };
+      if (ref && ref.cibles) {
+        S.ref = { cibles: ref.cibles, genere_le: ref.genere_le, integrees: ref.integrees || null, rejetees: ref.rejetees || null };
+      }
       poserCibleDefaut();
       await majEnAttente();
       const l = await Store.lireMeta('liaison');

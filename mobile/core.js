@@ -80,14 +80,20 @@ window.Core = (function () {
   // `notes`   : [{uuid, date, texte, cree_le}]
   // Les champs sont recopiés tels quels (les enregistrements sont déjà au
   // bon format côté stockage) ; on garantit juste la présence de l'en-tête.
-  function buildLot(saisies, notes, lotUuid, genereLe) {
-    return {
+  function buildLot(saisies, notes, lotUuid, genereLe, retraits) {
+    const r = (retraits || []).map((x) => ({ uuid: x.uuid, statut: x.statut === 'remplacee' ? 'remplacee' : 'annulee', par: x.par || null, le: x.le || null }));
+    const lot = {
       format: 'cadrage-lot',
       // Version 2 (§3-57e) : ajoute le champ `especes` par saisie. Le PC
       // 0.5.0+ lit les v1 ET v2 ; un vieux PC signale une v2 « fichier
       // illisible » au lieu d'intégrer la saisie SANS son marqueur liquide
       // et de fausser les comptes en silence — c'est le but de la version.
-      version: 2,
+      // Version 3 (29-11-26) : le lot porte des RETRAITS — des lignes déjà
+      // parties, annulées ou corrigées sur le téléphone. Un PC qui ne les
+      // comprendrait pas compterait la dépense deux fois : il doit refuser
+      // le lot. La v3 n'est écrite QUE si le lot porte des retraits ; sinon
+      // il reste en v2, lisible par tout PC à jour depuis juillet.
+      version: r.length ? 3 : 2,
       lot: lotUuid || uuid(),
       genere_le: genereLe || horodatage(),
       saisies: (saisies || []).map((s) => ({
@@ -108,6 +114,8 @@ window.Core = (function () {
         cree_le: n.cree_le || null,
       })),
     };
+    if (r.length) lot.retraits = r;
+    return lot;
   }
 
   // JSON indenté (lisible au Bloc-notes, comme le référentiel du PC).
@@ -131,7 +139,11 @@ window.Core = (function () {
       return { ok: false, erreur: `Version de liste inconnue (v${doc.version}). Mets l’application à jour.`, versionInconnue: true };
     }
     const cibles = Array.isArray(doc.cibles) ? doc.cibles.filter((c) => c && c.cle && c.nom) : [];
-    return { ok: true, cibles, genere_le: doc.genere_le || null };
+    // 29-11-26 — champs ADDITIFS d'un PC 0.16.0+ : ce qu'il a intégré et
+    // rejeté. Absents (vieux PC) = null : le téléphone n'affiche alors
+    // aucun montant, plutôt que d'en inventer un.
+    const liste = (x) => (Array.isArray(x) ? x.filter((u) => typeof u === 'string') : null);
+    return { ok: true, cibles, genere_le: doc.genere_le || null, integrees: liste(doc.integrees), rejetees: liste(doc.rejetees) };
   }
 
   // Filtre les cibles selon le type sélectionné — le téléphone OBÉIT aux
@@ -190,12 +202,77 @@ window.Core = (function () {
   }
 
   // La liste reçue du PC remplace-t-elle celle du téléphone ? Oui si le
-  // téléphone n'en a pas, ou si elle est PLUS RÉCENTE (genere_le au format
-  // « AAAA-MM-JJ HH:MM:SS » : l'ordre alphabétique est l'ordre du temps).
+  // téléphone n'en a pas, ou si elle est DIFFÉRENTE.
+  // ⚠️ « Différente », pas « plus récente » (29-11-26) : le PC ne réécrit sa
+  // liste que quand elle change, et le relais rend toujours la dernière.
+  // Comparer les heures ferait refuser, une heure durant, toute liste
+  // écrite juste après le passage à l'heure d'hiver (02:59 puis 02:00).
   function listeAPrendre(genereLeLocal, genereLeRecu) {
     if (!genereLeRecu) return false;
     if (!genereLeLocal) return true;
-    return String(genereLeRecu) > String(genereLeLocal);
+    return String(genereLeRecu) !== String(genereLeLocal);
+  }
+
+  // --- Ce qu'il reste dans chaque enveloppe (D2, 29-11-26) ---
+  // Montant du PC (`restant_cents`, le chiffre de la carte du Tableau de
+  // bord) MOINS les saisies du téléphone qui visent cette enveloppe et que
+  // le PC n'a ni intégrées ni rejetées — parties ou pas encore. Dépenses et
+  // avances comptent ; `saisies` ne doit contenir QUE les lignes vivantes
+  // (ni annulées, ni remplacées).
+  // ⚠️ AUCUNE RÈGLE MÉTIER : une soustraction, rien d'autre. Liste sans
+  // montant ou sans listes d'identifiants (vieux PC) → null partout : on
+  // n'affiche rien plutôt que d'inventer.
+  // Rend { montants: { cle: cents|null }, nonValidees: n }.
+  function restantsAffiches(ref, saisies) {
+    const montants = {};
+    const listes = ref && Array.isArray(ref.integrees) && Array.isArray(ref.rejetees);
+    const connues = listes ? new Set([...ref.integrees, ...ref.rejetees]) : null;
+    const attente = (saisies || []).filter((s) => connues && !connues.has(s.uuid));
+    for (const c of (ref && ref.cibles) || []) {
+      if (!listes || typeof c.restant_cents !== 'number') { montants[c.cle] = null; continue; }
+      montants[c.cle] = attente.filter((s) => s.cible === c.cle)
+        .reduce((t, s) => t - (s.montant_cents || 0), c.restant_cents);
+    }
+    return { montants, nonValidees: listes ? attente.length : 0 };
+  }
+
+  // État d'une ligne du téléphone, pour l'afficher et savoir si elle se
+  // corrige encore ici : 'attente' (pas partie), 'partie' (partie, pas
+  // encore validée), 'validee' / 'rejetee' (le PC l'a traitée), ou
+  // 'inconnu' (partie, mais le PC ne publie pas encore ses listes).
+  function etatLigne(uuid, envoyes, ref) {
+    if (!envoyes || !envoyes.has(uuid)) return 'attente';
+    if (!ref || !Array.isArray(ref.integrees) || !Array.isArray(ref.rejetees)) return 'inconnu';
+    if (ref.integrees.includes(uuid)) return 'validee';
+    if (ref.rejetees.includes(uuid)) return 'rejetee';
+    return 'partie';
+  }
+  // Règle du 29-11-26 (choix 1-A) : modifiable tant que le PC ne
+  // l'a ni intégrée ni rejetée. Sans ses listes, seulement avant l'envoi.
+  const modifiable = (etat) => etat === 'attente' || etat === 'partie';
+
+  // --- Libellés habituels (D3, 29-11-26) ---
+  // Jusqu'à `max` libellés déjà utilisés pour cette cible : les plus
+  // fréquents d'abord, puis les plus récents. Sans tenir compte des
+  // majuscules (on montre la graphie la plus récente). `saisies` = lignes
+  // vivantes seulement (ni annulées, ni remplacées).
+  function libellesHabituels(saisies, cible, max) {
+    const n = max == null ? 6 : max;
+    const groupes = new Map();
+    for (const s of saisies || []) {
+      if (s.cible !== cible || !s.libelle || !String(s.libelle).trim()) continue;
+      const texte = String(s.libelle).trim();
+      const cle = texte.toLocaleLowerCase('fr-FR');
+      const rang = Number(s.seq) || 0;
+      const g = groupes.get(cle) || { texte, fois: 0, rang: -1 };
+      g.fois += 1;
+      if (rang >= g.rang) { g.rang = rang; g.texte = texte; }
+      groupes.set(cle, g);
+    }
+    return [...groupes.values()]
+      .sort((a, b) => b.fois - a.fois || b.rang - a.rang)
+      .slice(0, n)
+      .map((g) => g.texte);
   }
 
   return {
@@ -204,5 +281,6 @@ window.Core = (function () {
     lotFilename, buildLot, lotJson,
     parseReferentiel, ciblesPourType, cibleDefaut, especesPossible,
     parseCodeLiaison, listeAPrendre,
+    restantsAffiches, etatLigne, modifiable, libellesHabituels,
   };
 })();
